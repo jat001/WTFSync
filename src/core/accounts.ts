@@ -148,7 +148,7 @@ export interface AccountInfo {
 export async function scanAccounts(
   fs: FileSystem,
   gameDir: string,
-  profile: AddonProfile,
+  profile: Pick<AddonProfile, 'sourceFiles' | 'summarize'>,
 ): Promise<AccountInfo[]> {
   const ids = await listAccounts(fs, gameDir)
   return Promise.all(

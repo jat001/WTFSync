@@ -15,6 +15,60 @@ function layout(name: number | string, lastIncome: number, bosses?: readonly str
   }
 }
 
+// BGNext places miscellaneous, fines, expenses and totals after the last boss.
+function foreverLayout(name: string, bosses: readonly string[]): BillLayout {
+  return layout(name, bosses.length + 2, bosses)
+}
+
+const foreverRaids = new Map([
+  [
+    'UBRSforever',
+    foreverLayout('黑石塔上层', [
+      '烈焰卫士艾博希尔',
+      '索拉卡·火冠',
+      '杰德',
+      '古拉鲁克',
+      '盖斯',
+      '大酋长雷德·黑手',
+      '比斯巨兽',
+      '达基萨斯将军',
+      '瓦塔拉克公爵',
+    ]),
+  ],
+  [
+    'BDforever',
+    foreverLayout('深穴', [
+      '寒嚎',
+      '长者纠爪',
+      '恐网者卡利斯',
+      '悲伤之井',
+      '阿梅斯拉克斯',
+      '德利纳尔·歌木',
+      '拉弗斯与达莉莎',
+      '索尼娅·暗影之谷',
+    ]),
+  ],
+  [
+    'HSforever',
+    foreverLayout('海加尔峰', [
+      '班达拉尔',
+      '腐朽古树',
+      '迷时军团',
+      '希尔维斯翠丝·暮歌',
+      '老暮暗潜伏者',
+      '深渊者加拉里斯',
+      '鬼影缠身的卡斯里斯',
+      '阿娜拉·寒风',
+      '长者敏德雷尔',
+      '追踪者静风',
+      '荆棘议会',
+      '缚梦者尼苏斯',
+      '荒野之王',
+    ]),
+  ],
+  ['ONYforever', foreverLayout('奥妮克希亚的巢穴', ['奥妮克希亚'])],
+])
+
 // Section positions follow BGLite's DB.lua and DB_BossName.lua.
 const layouts = new Map([
   ['MC', layout(409, 13)],
@@ -229,5 +283,5 @@ const layouts = new Map([
 export function billLayout(raid: string, flavor: string): BillLayout | undefined {
   if (raid === 'NAXX' && flavor === '_classic_era_') return layout(533, 17)
   if (raid === 'BT' && flavor !== '_anniversary_') return layout(564, 11)
-  return layouts.get(raid)
+  return foreverRaids.get(raid) ?? layouts.get(raid)
 }

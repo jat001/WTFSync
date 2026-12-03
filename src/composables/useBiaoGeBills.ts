@@ -6,7 +6,7 @@ import { pathKey } from '../core/paths'
 import { tauriFs } from '../core/tauri-fs'
 import { watchSources } from '../core/watcher'
 import { isTauri } from '../lib/tauri'
-import { biaoge, loadBiaoGeBills } from '../profiles/biaoge'
+import { biaoge, biaogeSaveFiles, loadBiaoGeBills } from '../profiles/biaoge'
 import {
   archiveCurrentBill,
   billHistoriesSchema,
@@ -89,14 +89,19 @@ export function useBiaoGeBills() {
         if (gameDir.value !== dir) return
         try {
           const results = await Promise.all(
-            ids.map(async (id) => {
-              try {
-                return { snapshot: await loadBiaoGeBills(tauriFs, dir, id) }
-              } catch (error) {
-                const failure = toAccountFailure(id, error)
-                return { failure: failure.reason === 'missing-source' ? undefined : failure }
-              }
-            }),
+            ids.flatMap((id) =>
+              biaogeSaveFiles.map(async (file) => {
+                try {
+                  return { snapshot: await loadBiaoGeBills(tauriFs, dir, id, file) }
+                } catch (error) {
+                  const failure = toAccountFailure(id, error)
+                  if (failure.reason === 'missing-source') return {}
+                  // Both files share the same account-directory validation.
+                  if (failure.reason === 'invalid-name' && file !== biaogeSaveFiles[0]) return {}
+                  return { failure }
+                }
+              }),
+            ),
           )
           const snapshots = results.flatMap(({ snapshot }) => (snapshot ? [snapshot] : []))
           if (dir === gameDir.value) {
@@ -141,7 +146,7 @@ export function useBiaoGeBills() {
         try {
           const handle = await watchSources(
             tauriFs,
-            [{ gameDir: dir, profile: biaoge, accounts: ids }],
+            [{ gameDir: dir, profile: { sourceFiles: biaogeSaveFiles }, accounts: ids }],
             () => {
               if (!stopped) capture(dir, ids)
             },

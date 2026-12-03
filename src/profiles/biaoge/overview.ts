@@ -41,7 +41,7 @@ export interface RaidLock {
 }
 
 interface Currency {
-  id: number
+  id: number | string
   name: string
   count: number
   weekly?: string
@@ -81,6 +81,8 @@ interface Reputation {
 
 export interface OverviewCharacter extends CharacterSummary {
   account: string
+  /** BGNext's key for the client family in its character store. */
+  family?: string
   gold?: number
   note?: string
   restedXp?: number
@@ -90,10 +92,11 @@ export interface OverviewCharacter extends CharacterSummary {
   equipment: Equipment[]
   quests: Quest[]
   professions: ProfessionCooldown[]
+  skills?: { key: string; name: string; progress: string }[]
   reputation: Reputation[]
 }
 
-function numberField(node: LuaNode | undefined, key: LuaKeyValue): number | undefined {
+export function numberField(node: LuaNode | undefined, key: LuaKeyValue): number | undefined {
   const value = asNumber(valueOf(node, key))
   return value !== undefined && Number.isFinite(value) ? value : undefined
 }
@@ -116,7 +119,7 @@ function stripGameMarkup(text: string): string {
   return text.replace(/\|c[0-9a-f]{8}|\|r/gi, '').replace(/\|H[^|]*\|h([^|]*)\|h/g, '$1')
 }
 
-function range(current: number | undefined, max: number | undefined): string | undefined {
+export function range(current: number | undefined, max: number | undefined): string | undefined {
   return current !== undefined && max !== undefined && max > 0
     ? `${current.toLocaleString('zh-CN')} / ${max.toLocaleString('zh-CN')}`
     : undefined
@@ -196,7 +199,7 @@ function readRaids(
 }
 
 function readCurrencies(money: LuaNode | undefined): Currency[] {
-  const currencies: Currency[] = []
+  const currencies: (Currency & { id: number })[] = []
   for (const [id, currency] of tableEntries(money)) {
     if (typeof id !== 'number' || flag(currency, 'isNotKnow')) continue
     const count = numberField(currency, 'count')
@@ -215,7 +218,7 @@ function readCurrencies(money: LuaNode | undefined): Currency[] {
   return currencies.sort((a, b) => a.id - b.id)
 }
 
-function readEquipment(gear: LuaNode | undefined, bag: LuaNode | undefined): Equipment[] {
+export function readEquipment(gear: LuaNode | undefined, bag?: LuaNode): Equipment[] {
   const equipment: Equipment[] = []
   for (const [key, entry] of tableEntries(gear)) {
     const slot = typeof key === 'boolean' ? 0 : Number(key)
@@ -234,7 +237,7 @@ function readEquipment(gear: LuaNode | undefined, bag: LuaNode | undefined): Equ
       slot,
       part,
       name,
-      level: numberField(entry, 'level'),
+      level: numberField(entry, 'level') ?? numberField(entry, 'itemLevel'),
       quality: numberField(entry, 'quality'),
       storage:
         bags !== undefined || bank !== undefined || mail !== undefined

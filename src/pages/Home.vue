@@ -24,6 +24,7 @@ const {
   gameDir,
   flavors,
   statuses,
+  bgNextAccounts,
   scanning,
   scanError,
   running,
@@ -52,6 +53,12 @@ const profileId = computed({
 const flavorItems = computed(() => gameVersionItems(flavors.value))
 
 const status = computed(() => statuses.value[profile.value.id])
+const bgNextOnly = computed(
+  () =>
+    status.value &&
+    !status.value.requiredAddonInstalled &&
+    bgNextAccounts.value.some(({ failure }) => !failure),
+)
 const selected = computed(() => new Set(selectedAccounts(profile.value)))
 const synced = computed(() => new Set(status.value?.syncedAccounts ?? []))
 
@@ -190,6 +197,7 @@ async function openOutputDir() {
       <div v-if="gameDir" class="flex shrink-0 items-center gap-2">
         <AppSelect v-model="settings.flavor" :items="flavorItems" aria-label="游戏版本" />
         <UButton
+          v-if="!bgNextOnly"
           icon="i-lucide-refresh-cw"
           label="立即同步"
           size="sm"
@@ -216,6 +224,15 @@ async function openOutputDir() {
         size="sm"
       />
     </UCard>
+
+    <UAlert
+      v-else-if="bgNextOnly"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-file-search"
+      title="已检测到 BGNext 存档"
+      description="可在角色总览和金团账单中查看各账号的数据。游戏内跨账号同步需要 BGLite 及其角色总览扩展。"
+    />
 
     <template v-else>
       <UTabs

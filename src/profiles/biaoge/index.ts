@@ -15,6 +15,7 @@ import {
 import { fillTemplate } from '../../core/template'
 import { toCrlf } from '../../core/text'
 import { parseTocFiles } from '../../core/toc'
+import { readBGNextOverview } from './bgnext-overview'
 import { readBills } from './bills'
 import { readCharacterSummaries, readOverview } from './overview'
 
@@ -24,7 +25,11 @@ import { readCharacterSummaries, readOverview } from './overview'
  * data from other accounts, so this profile reuses that loader and format.
  */
 
-const SOURCE_FILE = 'BGLite.lua'
+export const BGLITE_SAVE_FILE = 'BGLite.lua'
+export const BGNEXT_SAVE_FILE = 'BGNext.lua'
+export const biaogeSaveFiles = [BGLITE_SAVE_FILE, BGNEXT_SAVE_FILE] as const
+export type BiaoGeSaveFile = (typeof biaogeSaveFiles)[number]
+
 const GLOBAL_NAME = 'BiaoGe'
 const LOADER_FILE = 'BiaoGeAccounts.lua'
 const TOC_FILE = 'BiaoGeAccounts.toc'
@@ -61,25 +66,53 @@ function listedAccounts(toc: string): string[] {
     .filter(isValidAccountName)
 }
 
-export function readBiaoGeSave(source: AccountSource) {
-  const file = source.files.get(SOURCE_FILE)
+export function readBiaoGeSave(source: AccountSource, name: BiaoGeSaveFile = BGLITE_SAVE_FILE) {
+  const file = source.files.get(name)
   const root = asTable(file?.chunk.globals.get(GLOBAL_NAME))
   if (!file || !root) {
-    throw new ProfileDataError(`${SOURCE_FILE} does not define ${GLOBAL_NAME}`)
+    throw new ProfileDataError(`${name} does not define ${GLOBAL_NAME}`)
   }
   return { ...file, root }
 }
 
-export async function loadBiaoGeOverview(fs: FileSystem, gameDir: string, id: string) {
-  const { root, modifiedAt } = readBiaoGeSave(
-    await loadAccountSourceWithRetry(fs, gameDir, biaoge, id),
-  )
-  return { modifiedAt, characters: readOverview(root, id) }
+export function bgNextSaveSource(gameDir: string) {
+  return {
+    sourceFiles: [BGNEXT_SAVE_FILE],
+    summarize(source: AccountSource): Character[] {
+      const { root } = readBiaoGeSave(source, BGNEXT_SAVE_FILE)
+      return readBGNextOverview(root, source.id, basename(gameDir))
+    },
+  }
 }
 
-export async function loadBiaoGeBills(fs: FileSystem, gameDir: string, id: string) {
-  const { root } = readBiaoGeSave(await loadAccountSourceWithRetry(fs, gameDir, biaoge, id))
-  return readBills(root, id, basename(gameDir))
+export async function loadBiaoGeOverview(
+  fs: FileSystem,
+  gameDir: string,
+  id: string,
+  name: BiaoGeSaveFile = BGLITE_SAVE_FILE,
+) {
+  const { root, modifiedAt } = readBiaoGeSave(
+    await loadAccountSourceWithRetry(fs, gameDir, { sourceFiles: [name] }, id),
+    name,
+  )
+  const characters =
+    name === BGNEXT_SAVE_FILE
+      ? readBGNextOverview(root, id, basename(gameDir))
+      : readOverview(root, id)
+  return { modifiedAt, characters }
+}
+
+export async function loadBiaoGeBills(
+  fs: FileSystem,
+  gameDir: string,
+  id: string,
+  name: BiaoGeSaveFile = BGLITE_SAVE_FILE,
+) {
+  const { root } = readBiaoGeSave(
+    await loadAccountSourceWithRetry(fs, gameDir, { sourceFiles: [name] }, id),
+    name,
+  )
+  return readBills(root, id, basename(gameDir), name === BGNEXT_SAVE_FILE ? 'BGNext' : undefined)
 }
 
 /**
@@ -133,7 +166,7 @@ export const biaoge: AddonProfile<string> = {
   id: 'biaoge',
   name: 'BGLite 金团表格',
   requiredAddon: 'BGLite',
-  sourceFiles: [SOURCE_FILE],
+  sourceFiles: [BGLITE_SAVE_FILE],
   outputDir: 'Interface/AddOns/BiaoGeAccounts',
 
   summarize,

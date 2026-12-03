@@ -16,7 +16,13 @@ import { formatTime } from '../lib/time'
 import { wowClasses } from '../lib/wow-classes'
 import { gameVersionItems } from '../lib/wow-flavors'
 import { shortRealmName } from '../lib/wow-realms'
-import { biaoge, loadBiaoGeOverview } from '../profiles/biaoge'
+import {
+  BGLITE_SAVE_FILE,
+  BGNEXT_SAVE_FILE,
+  biaoge,
+  loadBiaoGeOverview,
+  type BiaoGeSaveFile,
+} from '../profiles/biaoge'
 import { BiaoGeSaveChangedError, deleteBiaoGeCharacter } from '../profiles/biaoge/delete-character'
 import { activeRaidLocks, type OverviewCharacter, type RaidLock } from '../profiles/biaoge/overview'
 
@@ -27,10 +33,35 @@ interface RoleRow {
 }
 
 const { settings } = useSettings()
-const { gameDir, flavors, statuses, scanning, scanError, refresh } = useSync()
+const { gameDir, flavors, statuses, bgNextAccounts, scanning, scanError, refresh } = useSync()
 const { pickGameDirectory } = useGameDirectoryPicker()
 const toast = useToast()
-const accounts = computed(() => statuses.value[biaoge.id]?.accounts ?? [])
+const bgliteAccounts = computed(() => statuses.value[biaoge.id]?.accounts ?? [])
+const sourceItems = computed(() =>
+  (
+    [
+      { label: 'BGLite', value: BGLITE_SAVE_FILE, accounts: bgliteAccounts.value },
+      { label: 'BGNext', value: BGNEXT_SAVE_FILE, accounts: bgNextAccounts.value },
+    ] as const
+  ).filter(({ accounts }) => accounts.some(({ failure }) => failure?.reason !== 'missing-source')),
+)
+const preferredFile = ref<BiaoGeSaveFile>()
+const saveFile = computed<BiaoGeSaveFile>({
+  get() {
+    const available = sourceItems.value.map(({ value }) => value)
+    if (preferredFile.value && available.includes(preferredFile.value)) return preferredFile.value
+    if (settings.flavor === '_forever_' && available.includes(BGNEXT_SAVE_FILE))
+      return BGNEXT_SAVE_FILE
+    return available[0] ?? BGLITE_SAVE_FILE
+  },
+  set(file) {
+    preferredFile.value = file
+  },
+})
+const addonName = computed(() => (saveFile.value === BGNEXT_SAVE_FILE ? 'BGNext' : 'BGLite'))
+const accounts = computed(() =>
+  saveFile.value === BGNEXT_SAVE_FILE ? bgNextAccounts.value : bgliteAccounts.value,
+)
 const flavorItems = computed(() => gameVersionItems(flavors.value))
 
 const ALL = '*'
@@ -44,6 +75,7 @@ const deleteOpen = ref(false)
 const deleting = ref(false)
 const snapshot = shallowRef<{
   gameDir: string
+  file: BiaoGeSaveFile
   overviews: AccountOverview[]
   failures: AccountFailure[]
 }>()
@@ -59,6 +91,9 @@ onUnmounted(() => {
 })
 
 watch(gameDir, () => {
+  preferredFile.value = undefined
+})
+watch([gameDir, saveFile], () => {
   accountFilter.value = ALL
   realmFilter.value = ALL
   search.value = ''
@@ -67,8 +102,8 @@ watch(gameDir, () => {
 })
 
 watch(
-  [gameDir, accounts],
-  async ([dir, found], _, onCleanup) => {
+  [gameDir, saveFile, accounts],
+  async ([dir, file, found], _, onCleanup) => {
     let cancelled = false
     onCleanup(() => {
       cancelled = true
@@ -82,7 +117,7 @@ watch(
       found.map(async ({ id, failure }) => {
         if (failure) return { failure }
         try {
-          return { overview: { id, ...(await loadBiaoGeOverview(tauriFs, dir, id)) } }
+          return { overview: { id, ...(await loadBiaoGeOverview(tauriFs, dir, id, file)) } }
         } catch (error) {
           return { failure: toAccountFailure(id, error) }
         }
@@ -91,6 +126,7 @@ watch(
     if (cancelled) return
     snapshot.value = {
       gameDir: dir,
+      file,
       overviews: results.flatMap(({ overview }) => (overview ? [overview] : [])),
       failures: results.flatMap(({ failure }) => (failure ? [failure] : [])),
     }
@@ -101,7 +137,9 @@ watch(
 )
 
 const currentSnapshot = computed(() =>
-  snapshot.value?.gameDir === gameDir.value ? snapshot.value : undefined,
+  snapshot.value?.gameDir === gameDir.value && snapshot.value.file === saveFile.value
+    ? snapshot.value
+    : undefined,
 )
 const accountItems = computed(() => [
   { label: '全部账号', value: ALL },
@@ -181,8 +219,8 @@ const columns: TableColumn<RoleRow>[] = [
   { id: 'locks', header: '当前锁定' },
 ]
 
-function characterKey({ account, realmId, name }: OverviewCharacter): string {
-  return JSON.stringify([account, realmId, name])
+function characterKey({ account, realmId, name, family }: OverviewCharacter): string {
+  return JSON.stringify([account, realmId, name, family])
 }
 
 function realmName({ realmId, realm }: OverviewCharacter): string {
@@ -240,7 +278,7 @@ async function confirmDelete() {
       description:
         error instanceof BiaoGeSaveChangedError
           ? '存档正在更新，请退出游戏，重新读取后再试。'
-          : '请确认游戏已退出，并且 BGLite 存档可以读写。',
+          : `请确认游戏已退出，并且 ${addonName.value} 存档可以读写。`,
       color: 'error',
     })
   } finally {
@@ -258,7 +296,13 @@ async function confirmDelete() {
           最近存档 {{ formatTime(latestSave) }}
         </p>
       </div>
-      <div v-if="gameDir" class="flex items-center gap-2">
+      <div v-if="gameDir" class="flex flex-wrap items-center gap-2">
+        <AppSelect
+          v-if="sourceItems.length > 1"
+          v-model="saveFile"
+          :items="sourceItems"
+          aria-label="存档插件"
+        />
         <AppSelect
           v-if="flavorItems.length > 1"
           v-model="settings.flavor"
@@ -318,7 +362,7 @@ async function confirmDelete() {
           <UCard variant="soft" :ui="{ body: 'p-3 sm:p-3' }">
             <p class="text-xs text-muted">金币合计</p>
             <p class="mt-1 text-lg font-semibold tabular-nums text-amber-700 dark:text-amber-400">
-              {{ goldTotal?.toLocaleString('zh-CN') ?? '—' }}
+              {{ goldTotal?.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) ?? '—' }}
             </p>
           </UCard>
           <UCard variant="soft" :ui="{ body: 'p-3 sm:p-3' }">
@@ -395,7 +439,11 @@ async function confirmDelete() {
                   'text-amber-700 dark:text-amber-400': row.original.character.gold !== undefined,
                 }"
               >
-                {{ row.original.character.gold?.toLocaleString('zh-CN') ?? '—' }}
+                {{
+                  row.original.character.gold?.toLocaleString('zh-CN', {
+                    maximumFractionDigits: 4,
+                  }) ?? '—'
+                }}
               </span>
             </template>
             <template #locks-cell="{ row }">
@@ -429,7 +477,7 @@ async function confirmDelete() {
           :description="
             scanning || loading
               ? undefined
-              : '在游戏中启用 BGLite 并登录角色，退出游戏后再重新读取。'
+              : '在游戏中启用 BGLite 或 BGNext 并登录角色，退出游戏后再重新读取。'
           "
           size="sm"
         />
@@ -439,7 +487,9 @@ async function confirmDelete() {
     <USlideover
       v-model:open="detailsOpen"
       :title="selected?.name ?? '角色详情'"
-      :description="selected ? `${realmName(selected)} · 账号 ${selected.account}` : undefined"
+      :description="
+        selected ? `${realmName(selected)} · 账号 ${selected.account} · ${addonName}` : undefined
+      "
       :close="{ 'aria-label': '关闭角色详情' }"
       :dismissible="!deleting"
       :ui="{ content: 'max-w-xl' }"
@@ -457,7 +507,7 @@ async function confirmDelete() {
           v-if="selected"
           v-model:open="deleteOpen"
           title="删除角色记录？"
-          :description="`将从账号 ${selected.account} 的 BGLite 存档中删除「${selected.name}」（${realmName(selected)}）的角色记录。`"
+          :description="`将从账号 ${selected.account} 的 ${addonName} 存档中删除「${selected.name}」（${realmName(selected)}）的角色记录。`"
           :dismissible="!deleting"
           :close="deleting ? false : { 'aria-label': '关闭删除确认' }"
           :ui="{ footer: 'justify-end' }"
@@ -472,7 +522,9 @@ async function confirmDelete() {
           <template #body>
             <p class="text-sm text-muted">
               请先退出游戏，避免游戏把记录写回。删除前会自动备份原存档。
-              已生成的同步模块会在下次同步时更新。
+              <template v-if="saveFile === BGLITE_SAVE_FILE"
+                >已生成的同步模块会在下次同步时更新。</template
+              >
             </p>
           </template>
           <template #footer>

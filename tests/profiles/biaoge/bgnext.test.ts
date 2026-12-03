@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vite-plus/test'
+
+import { scanAccounts } from '../../../src/core/accounts'
+import { TEMP_SUFFIX } from '../../../src/core/fs'
+import { valueOf } from '../../../src/core/lua/ast'
+import { parseSavedVariables } from '../../../src/core/lua/parser'
+import { watchSources } from '../../../src/core/watcher'
+import {
+  BGLITE_SAVE_FILE,
+  BGNEXT_SAVE_FILE,
+  bgNextSaveSource,
+  biaogeSaveFiles,
+  loadBiaoGeBills,
+  loadBiaoGeOverview,
+} from '../../../src/profiles/biaoge'
+import {
+  archiveCurrentBill,
+  emptyBillHistory,
+  recordBillSnapshots,
+} from '../../../src/profiles/biaoge/bill-history'
+import {
+  BiaoGeSaveChangedError,
+  deleteBiaoGeCharacter,
+} from '../../../src/profiles/biaoge/delete-character'
+import { savedVariablesPath } from '../../helpers/game'
+import { MemoryFileSystem } from '../../helpers/memory-fs'
+
+const gameDir = 'C:\\Games\\World of Warcraft\\_forever_'
+const account = '123456#1'
+const bgNextPath = savedVariablesPath(gameDir, account, BGNEXT_SAVE_FILE)
+const bgLitePath = savedVariablesPath(gameDir, account, BGLITE_SAVE_FILE)
+const save = `BiaoGe = {
+  realmName = { [0] = "测试服务器" },
+  playerInfo = { [0] = { ["星光 微雨"] = { level = 1 } } },
+  BGNext = {
+    ownCharacters = {
+      forever = {
+        [0] = { ["星光 微雨"] = {
+          class = "PALADIN", money = 34567, level = 35, itemLevel = 32.5,
+          equipment = { [16] = { link = "|Hitem:123|h[测试武器]|h", itemLevel = 40, quality = 3 } },
+          raidStates = { BDforever = { progress = 3, total = 8, resetsAt = 1900000000 } },
+          currencies = { undermineReal = 0, honorPoints = { quantity = 20 } },
+          activityStates = { bootyBayWeekly = { status = "incomplete", resetsAt = 1900000000 } },
+          professionCooldowns = { transmute = { endsAt = 1900000100 } },
+          secondarySkills = { cooking = { skill = 50, maxSkill = 100 } },
+        } },
+        [1] = { ["星光 微雨"] = { level = 12 } },
+      },
+      titan = { [0] = { ["星光 微雨"] = { level = 80 } } },
+    },
+    roleOverviewCharacterOrder = {
+      forever = { [1] = { realmId = 0, player = "星光 微雨" }, [2] = { realmId = 1, player = "星光 微雨" } },
+    },
+  },
+}`
+
+describe('BGNext SavedVariables', () => {
+  it('reads native snapshots for Forever, including realm zero and copper balances', async () => {
+    const fs = new MemoryFileSystem()
+    fs.setFile(bgNextPath, save)
+    const accounts = await scanAccounts(fs, gameDir, bgNextSaveSource(gameDir))
+    expect(accounts).toMatchObject([
+      { id: account, failure: null, characters: [{ level: 35 }, { level: 12 }] },
+    ])
+    const { characters } = await loadBiaoGeOverview(fs, gameDir, account, BGNEXT_SAVE_FILE)
+    expect(characters[0]).toMatchObject({
+      name: '星光 微雨',
+      realmId: 0,
+      realm: '测试服务器',
+      account,
+      level: 35,
+      itemLevel: 32.5,
+      gold: 3.4567,
+      equipment: [{ name: '测试武器', level: 40 }],
+      raids: [{ name: '深穴', progress: '3 / 8', resetAt: 1_900_000_000_000 }],
+      currencies: [{ count: 0 }, { count: 20 }],
+      quests: [{ name: '藏宝海湾周常', unfinished: true }],
+      professions: [{ name: '炼金转化', resetAt: 1_900_000_100_000 }],
+      skills: [{ name: '烹饪', progress: '50 / 100' }],
+    })
+  })
+
+  it('archives Forever bills independently of BGLite and watches both save files', async () => {
+    const fs = new MemoryFileSystem()
+    const billSave = `BiaoGe = { UBRSforever = {
+      boss1 = { zhuangbei1 = "测试装备", jine1 = "120" },
+      boss11 = { zhuangbei1 = "迟到", jine1 = 30 },
+      boss12 = { zhuangbei1 = "补贴", jine1 = 50 },
+      boss13 = { jine4 = 10 },
+    } }`
+    fs.setFile(bgNextPath, billSave)
+    fs.setFile(bgLitePath, billSave)
+    const next = await loadBiaoGeBills(fs, gameDir, account, BGNEXT_SAVE_FILE)
+    const lite = await loadBiaoGeBills(fs, gameDir, account)
+    const bill = next.bills[0]
+    expect(bill).toMatchObject({
+      name: '黑石塔上层',
+      addon: 'BGNext',
+      income: 150,
+      expense: 50,
+      net: 100,
+      wage: 10,
+      groups: [{ name: '烈焰卫士艾博希尔' }, { kind: 'fine' }, { kind: 'expense' }],
+    })
+    expect(lite.bills[0].id).not.toBe(bill.id)
+    const pending = recordBillSnapshots(emptyBillHistory, [next, lite], 100)
+    const manual = archiveCurrentBill(pending, bill)
+    const changed: string[] = []
+    const watcher = await watchSources(
+      fs,
+      [{ gameDir, accounts: [account], profile: { sourceFiles: biaogeSaveFiles } }],
+      (_, paths) => changed.push(...paths),
+    )
+    fs.setFile(
+      bgNextPath,
+      'BiaoGe = { clearBiaoGeMoney = { UBRSforever = { time = 1900000000 } } }',
+    )
+    fs.touch(bgNextPath, bgLitePath, `${bgNextPath}.bak`)
+    watcher.stop()
+    expect(changed).toEqual([bgNextPath, bgLitePath])
+    const clear = await loadBiaoGeBills(fs, gameDir, account, BGNEXT_SAVE_FILE)
+    const history = recordBillSnapshots(manual, [clear], 200)
+    expect(Object.keys(history.pending)).toEqual([lite.bills[0].id])
+    expect(Object.values(history.archived)).toEqual(Object.values(manual.archived))
+  })
+
+  it('backs up only BGNext and deletes the selected family, realm and name from its overview', async () => {
+    const fs = new MemoryFileSystem()
+    fs.setFile(bgNextPath, save)
+    fs.setFile(bgLitePath, save)
+    const {
+      characters: [character],
+    } = await loadBiaoGeOverview(fs, gameDir, account, BGNEXT_SAVE_FILE)
+    const original = fs.getBytes(bgNextPath)
+    const backup = await deleteBiaoGeCharacter(fs, gameDir, character)
+    expect(backup).toContain('BGNext.lua.wtfsync-backup-')
+    expect(fs.getBytes(backup!)).toEqual(original)
+    expect(fs.getBytes(bgLitePath)).toEqual(original)
+    const { characters } = await loadBiaoGeOverview(fs, gameDir, account, BGNEXT_SAVE_FILE)
+    expect(characters.map(({ realmId }) => realmId)).toEqual([1])
+    const root = parseSavedVariables(fs.getBytes(bgNextPath)!).globals.get('BiaoGe')
+    const bgNext = valueOf(root, 'BGNext')
+    const order = valueOf(valueOf(bgNext, 'roleOverviewCharacterOrder'), 'forever')
+    expect(valueOf(valueOf(order, 1), 'realmId')).toMatchObject({ value: 1 })
+    expect(valueOf(order, 2)).toBeUndefined()
+    expect(valueOf(valueOf(bgNext, 'ownCharacters'), 'titan')).toBeDefined()
+    expect(valueOf(root, 'playerInfo')).toBeDefined()
+  })
+
+  it('preserves a concurrent BGNext save', async () => {
+    const fs = new MemoryFileSystem()
+    fs.setFile(bgNextPath, save)
+    const updated = `${save}\n-- newer save`
+    const writeFile = fs.writeFile.bind(fs)
+    fs.writeFile = async (name, bytes) => {
+      await writeFile(name, bytes)
+      if (name === bgNextPath + TEMP_SUFFIX) fs.setFile(bgNextPath, updated)
+    }
+    const target = { account, family: 'forever', realmId: 0, name: '星光 微雨' }
+    await expect(deleteBiaoGeCharacter(fs, gameDir, target)).rejects.toBeInstanceOf(
+      BiaoGeSaveChangedError,
+    )
+    expect(fs.getText(bgNextPath)).toBe(updated)
+  })
+})

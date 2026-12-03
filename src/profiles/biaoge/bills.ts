@@ -30,6 +30,7 @@ const billGroupSchema = z.object({
 export const raidBillSchema = z.object({
   id: z.string(),
   account: z.string(),
+  addon: z.literal('BGNext').optional(),
   raid: z.string(),
   name: z.string(),
   kind: z.enum(['current', 'history']),
@@ -51,8 +52,14 @@ export type RaidBill = z.infer<typeof raidBillSchema>
 
 export interface BillSnapshot {
   account: string
+  addon?: RaidBill['addon']
   bills: RaidBill[]
   clearedAt: ReadonlyMap<string, number>
+}
+
+export function currentBillId(account: string, raid: string, addon?: RaidBill['addon']): string {
+  const id = JSON.stringify([account, raid])
+  return addon ? `${addon}:${id}` : id
 }
 
 const summaryLabels = [
@@ -129,7 +136,7 @@ function readLines(table: LuaTable, kind: BillGroup['kind']): BillLine[] {
 function readBill(
   data: LuaTable,
   raid: string,
-  identity: Pick<RaidBill, 'id' | 'account' | 'kind' | 'title'>,
+  identity: Pick<RaidBill, 'id' | 'account' | 'addon' | 'kind' | 'title'>,
   flavor: string,
   truncateWages: boolean,
   archiveKey?: string,
@@ -224,8 +231,14 @@ function readBill(
   }
 }
 
-export function readBills(root: LuaTable, account: string, flavor: string): BillSnapshot {
+export function readBills(
+  root: LuaTable,
+  account: string,
+  flavor: string,
+  addon?: RaidBill['addon'],
+): BillSnapshot {
   const bills: RaidBill[] = []
+  const source = addon ? { account, addon } : { account }
   const activeRaid = asString(valueOf(root, 'FB'))
   const truncateWages = numeric(valueOf(valueOf(root, 'options'), 'moLing')) === 1
   for (const [raid, data] of tableEntries(root)) {
@@ -236,8 +249,8 @@ export function readBills(root: LuaTable, account: string, flavor: string): Bill
       data,
       raid,
       {
-        id: JSON.stringify([account, raid]),
-        account,
+        ...source,
+        id: currentBillId(account, raid, addon),
         kind: 'current',
       },
       flavor,
@@ -258,12 +271,13 @@ export function readBills(root: LuaTable, account: string, flavor: string): Bill
     for (const [key, data] of tableEntries(history)) {
       if (typeof key === 'boolean' || data.kind !== 'table') continue
       const archiveKey = String(key)
+      const id = JSON.stringify([account, raid, key])
       const bill = readBill(
         data,
         raid,
         {
-          id: JSON.stringify([account, raid, key]),
-          account,
+          ...source,
+          id: addon ? `${addon}:${id}` : id,
           kind: 'history',
           title: titles.get(archiveKey),
         },
@@ -279,5 +293,5 @@ export function readBills(root: LuaTable, account: string, flavor: string): Bill
     const time = epochTime(numeric(valueOf(entry, 'time')))
     if (typeof raid === 'string' && time !== undefined) clearedAt.set(raid, time)
   }
-  return { account, bills, clearedAt }
+  return { ...source, bills, clearedAt }
 }

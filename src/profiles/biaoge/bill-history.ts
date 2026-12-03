@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { raidBillSchema, type BillSnapshot, type RaidBill } from './bills'
+import { currentBillId, raidBillSchema, type BillSnapshot, type RaidBill } from './bills'
 
 const pendingBillSchema = z.object({
   archiveId: z.string(),
@@ -49,9 +49,9 @@ export function recordBillSnapshots(
   const archived = { ...previous.archived }
   let nextId = previous.nextId
   let changed = false
-  for (const { account, bills, clearedAt } of snapshots) {
+  for (const { account, addon, bills, clearedAt } of snapshots) {
     for (const [raid, time] of clearedAt) {
-      const slot = JSON.stringify([account, raid])
+      const slot = currentBillId(account, raid, addon)
       const entry = pending[slot]
       if (!entry || (entry.clearedAt !== undefined && time <= entry.clearedAt)) continue
       archived[entry.archiveId] = toArchive(entry)

@@ -2,10 +2,13 @@ import { loadAccountSource } from '../../core/accounts'
 import { writeFileAtomic, type FileSystem } from '../../core/fs'
 import {
   asString,
+  asNumber,
   asTable,
   keyValue,
   valueOf,
   type LuaField,
+  type LuaKeyValue,
+  type LuaNode,
   type LuaTable,
   type Span,
 } from '../../core/lua/ast'
@@ -13,7 +16,7 @@ import { parseSavedVariables } from '../../core/lua/parser'
 import { joinPath, pathKey } from '../../core/paths'
 import { bytesEqual, encodeUtf8 } from '../../core/text'
 import { savedVariablesDir } from '../../core/wow'
-import { biaoge, readBiaoGeSave } from './index'
+import { BGLITE_SAVE_FILE, BGNEXT_SAVE_FILE, readBiaoGeSave } from './index'
 import type { OverviewCharacter } from './overview'
 
 // BGLite's BG.DeletePlayerData list, with account-wide settings and history excluded.
@@ -44,9 +47,13 @@ interface Edit extends Span {
   replacement?: Uint8Array
 }
 
-type CharacterIdentity = Pick<OverviewCharacter, 'account' | 'realmId' | 'name'>
+type CharacterIdentity = Pick<OverviewCharacter, 'account' | 'realmId' | 'name' | 'family'>
 
-function collectRealmEdits(table: LuaTable, name: string, isSortTable: boolean): Edit[] {
+function collectTableEdits(
+  table: LuaTable,
+  name?: string,
+  sortMatch?: (node: LuaNode) => boolean,
+): Edit[] {
   const removed = new Set<LuaField>()
   const sortEntries = new Map<number, LuaField>()
   const shadowed: LuaField[] = []
@@ -55,10 +62,10 @@ function collectRealmEdits(table: LuaTable, name: string, isSortTable: boolean):
   for (const field of table.fields) {
     const key = keyValue(field.key)
     if (key === name) removed.add(field)
-    if (!isSortTable || typeof key !== 'number' || !Number.isSafeInteger(key) || key < 1) continue
+    if (!sortMatch || typeof key !== 'number' || !Number.isSafeInteger(key) || key < 1) continue
     const previous = sortEntries.get(key)
     if (previous) shadowed.push(previous)
-    if (asString(valueOf(field.value, 'player')) === name) {
+    if (sortMatch(field.value)) {
       removed.add(field)
       removedSortEntry = true
     }
@@ -89,22 +96,49 @@ function collectRealmEdits(table: LuaTable, name: string, isSortTable: boolean):
   return edits
 }
 
-function removeRecords(
-  bytes: Uint8Array,
-  root: LuaTable,
-  realmId: number,
-  name: string,
-): Uint8Array {
+function bgliteEdits(root: LuaTable, realmId: number, name: string): Edit[] {
   const edits: Edit[] = []
   for (const section of root.fields) {
     const key = keyValue(section.key)
     if (typeof key !== 'string' || !characterSections.has(key)) continue
     for (const realm of asTable(section.value)?.fields ?? []) {
       if (keyValue(realm.key) !== realmId || realm.value.kind !== 'table') continue
-      edits.push(...collectRealmEdits(realm.value, name, key === 'RoleOverviewSort'))
+      const sortMatch =
+        key === 'RoleOverviewSort'
+          ? (entry: LuaNode) => asString(valueOf(entry, 'player')) === name
+          : undefined
+      edits.push(...collectTableEdits(realm.value, name, sortMatch))
     }
   }
+  return edits
+}
 
+function tablesAt(table: LuaTable, keys: readonly LuaKeyValue[]): LuaTable[] {
+  const [key, ...rest] = keys
+  if (key === undefined) return [table]
+  return table.fields.flatMap((field) =>
+    keyValue(field.key) === key && field.value.kind === 'table' ? tablesAt(field.value, rest) : [],
+  )
+}
+
+function bgNextEdits(root: LuaTable, family: string, realmId: number, name: string): Edit[] {
+  const records = tablesAt(root, ['BGNext', 'ownCharacters', family, realmId])
+  const orders = tablesAt(root, ['BGNext', 'roleOverviewCharacterOrder', family])
+  return [
+    ...records.flatMap((table) => collectTableEdits(table, name)),
+    ...orders.flatMap((table) =>
+      collectTableEdits(
+        table,
+        undefined,
+        (entry) =>
+          asNumber(valueOf(entry, 'realmId')) === realmId &&
+          asString(valueOf(entry, 'player')) === name,
+      ),
+    ),
+  ]
+}
+
+function applyEdits(bytes: Uint8Array, edits: Edit[]): Uint8Array {
   edits.sort((a, b) => a.start - b.start)
   const length = edits.reduce(
     (size, edit) => size - (edit.end - edit.start) + (edit.replacement?.length ?? 0),
@@ -129,8 +163,8 @@ function removeRecords(
 const activeEdits = new Set<string>()
 
 export class BiaoGeSaveChangedError extends Error {
-  constructor() {
-    super('BGLite.lua changed during character deletion')
+  constructor(file: string) {
+    super(`${file} changed during character deletion`)
   }
 }
 
@@ -138,22 +172,31 @@ export class BiaoGeSaveChangedError extends Error {
 export async function deleteBiaoGeCharacter(
   fs: FileSystem,
   gameDir: string,
-  { account, realmId, name }: CharacterIdentity,
+  { account, realmId, name, family }: CharacterIdentity,
 ): Promise<string | undefined> {
-  const path = joinPath(savedVariablesDir(gameDir, account), biaoge.sourceFiles[0])
+  const file = family === undefined ? BGLITE_SAVE_FILE : BGNEXT_SAVE_FILE
+  const path = joinPath(savedVariablesDir(gameDir, account), file)
   const key = pathKey(path)
-  if (activeEdits.has(key)) throw new BiaoGeSaveChangedError()
+  if (activeEdits.has(key)) throw new BiaoGeSaveChangedError(file)
   activeEdits.add(key)
   try {
-    const source = await loadAccountSource(fs, gameDir, biaoge, account)
+    const source = await loadAccountSource(fs, gameDir, { sourceFiles: [file] }, account)
     const {
       chunk: { bytes },
       root,
-    } = readBiaoGeSave(source)
-    const player = valueOf(valueOf(valueOf(root, 'playerInfo'), realmId), name)
+    } = readBiaoGeSave(source, file)
+    const players =
+      family === undefined
+        ? valueOf(root, 'playerInfo')
+        : valueOf(valueOf(valueOf(root, 'BGNext'), 'ownCharacters'), family)
+    const player = valueOf(valueOf(players, realmId), name)
     if (!asTable(player)) return undefined
 
-    const updated = removeRecords(bytes, root, realmId, name)
+    const edits =
+      family === undefined
+        ? bgliteEdits(root, realmId, name)
+        : bgNextEdits(root, family, realmId, name)
+    const updated = applyEdits(bytes, edits)
     parseSavedVariables(updated)
 
     const backupBase = `${path}.wtfsync-backup-${Date.now()}`
@@ -163,7 +206,7 @@ export async function deleteBiaoGeCharacter(
     try {
       await writeFileAtomic(fs, path, updated, {
         async beforeReplace() {
-          if (!bytesEqual(bytes, await fs.readFile(path))) throw new BiaoGeSaveChangedError()
+          if (!bytesEqual(bytes, await fs.readFile(path))) throw new BiaoGeSaveChangedError(file)
         },
       })
     } catch (error) {

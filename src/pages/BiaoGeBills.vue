@@ -106,7 +106,7 @@ const columns: TableColumn<RaidBill>[] = [
 function billContext(bill: RaidBill): string {
   const time = bill.at === undefined ? undefined : formatTime(bill.at)
   const realm = bill.realm && shortRealmName(bill.realm)
-  return [kindLabels[bill.kind], bill.account, realm, time].filter(Boolean).join(' · ')
+  return [kindLabels[bill.kind], bill.addon, bill.account, realm, time].filter(Boolean).join(' · ')
 }
 
 const selected = computed(() => allBills.value.find(({ id }) => id === selectedId.value))
@@ -178,7 +178,7 @@ async function saveSelectedBill() {
         color="warning"
         variant="subtle"
         icon="i-lucide-circle-alert"
-        :title="`${current.failures.length} 个账号的存档读取失败`"
+        :title="`${current.failures.length} 份存档读取失败`"
         :description="
           current.failures.length === 1 ? failureLabels[current.failures[0].reason] : undefined
         "

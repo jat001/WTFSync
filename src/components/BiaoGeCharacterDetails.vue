@@ -15,6 +15,7 @@ if (character.equipment.length) {
   } else if (
     character.quests.length ||
     character.professions.length ||
+    character.skills?.length ||
     character.restedXp !== undefined
   ) {
     tab.value = 'tasks'
@@ -164,7 +165,7 @@ function questStatus(quest: OverviewCharacter['quests'][number]): string {
         >
           <span>金币</span>
           <span class="font-medium tabular-nums text-amber-700 dark:text-amber-400">
-            {{ character.gold.toLocaleString('zh-CN') }}
+            {{ character.gold.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) }}
           </span>
         </div>
         <div
@@ -234,7 +235,9 @@ function questStatus(quest: OverviewCharacter['quests'][number]): string {
             class="flex justify-between gap-2 px-3 py-2 text-sm"
           >
             <span>双倍经验</span>
-            <span class="text-muted">{{ character.restedXp }}%</span>
+            <span class="text-muted"
+              >{{ character.restedXp.toLocaleString('zh-CN', { maximumFractionDigits: 1 }) }}%</span
+            >
           </div>
         </UCard>
       </section>
@@ -258,10 +261,24 @@ function questStatus(quest: OverviewCharacter['quests'][number]): string {
           </div>
         </UCard>
       </section>
+      <section v-if="character.skills?.length">
+        <h2 class="mb-2 text-sm font-semibold text-highlighted">专业技能</h2>
+        <UCard :ui="{ body: 'divide-y divide-default p-0 sm:p-0' }">
+          <div
+            v-for="skill in character.skills"
+            :key="skill.key"
+            class="flex justify-between gap-2 px-3 py-2 text-sm"
+          >
+            <span>{{ skill.name }}</span>
+            <span class="tabular-nums text-muted">{{ skill.progress }}</span>
+          </div>
+        </UCard>
+      </section>
       <UEmpty
         v-if="
           !character.quests.length &&
           !character.professions.length &&
+          !character.skills?.length &&
           character.restedXp === undefined
         "
         icon="i-lucide-list-checks"
