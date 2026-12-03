@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
+import { outputDirOf, runSync } from '../../../src/core/engine'
 import { parseSavedVariables } from '../../../src/core/lua/parser'
+import { joinPath } from '../../../src/core/paths'
+import { addonDir } from '../../../src/core/wow'
 import { formatCopper } from '../../../src/lib/gold'
+import { syndicatorSync } from '../../../src/profiles/syndicator'
 import { readInventory } from '../../../src/profiles/syndicator/inventory'
 import { createInventoryLoader } from '../../../src/profiles/syndicator/load'
+import { createGame, savedVariablesPath } from '../../helpers/game'
 import { MemoryFileSystem } from '../../helpers/memory-fs'
 
 const ring =
@@ -20,6 +25,36 @@ function snapshot(character: string) {
   }}}}`
 }
 describe('Syndicator inventory', () => {
+  it('exports accounts to an independent companion and leaves the original addon and save read-only', async () => {
+    const fs = new MemoryFileSystem()
+    const gameDir = createGame(fs, {
+      flavor: '_forever_',
+      product: 'wowf',
+      version: '1.60.1.70399',
+    })
+    const native = joinPath(addonDir(gameDir, 'Syndicator'), 'Syndicator.toc')
+    const id = '420001#1'
+    const save = savedVariablesPath(gameDir, id, 'Syndicator.lua')
+    const contents = `${snapshot('测试角色')}${'\n'}SYNDICATOR_CONFIG={ marker = "do not export settings" }\nSYNDICATOR_SUMMARIES={ marker = "do not export cached summaries" }`
+    fs.setFile(native, '## SavedVariables: SYNDICATOR_DATA')
+    fs.setFile(save, contents)
+    const out = outputDirOf(gameDir, syndicatorSync)
+    const report = await runSync(fs, { gameDir, profile: syndicatorSync, accounts: [id] }, 'manual')
+    expect(report.synced).toEqual([id])
+    const toc = fs.getText(joinPath(out, 'SyndicatorAccounts.toc'))
+    expect(toc).toContain('## RequiredDeps: Syndicator')
+    expect(toc).toContain('## Interface: 16001')
+    expect(toc).toContain(`${id}.lua`)
+    expect(toc).not.toContain('SavedVariables')
+    const payload = fs.getText(joinPath(out, `${id}.lua`))
+    expect(payload).toContain('Characters = ')
+    expect(payload).toContain('Guilds = ')
+    expect(payload).toContain('月石指环')
+    expect(payload).not.toContain('do not export')
+    expect(fs.getText(native)).toBe('## SavedVariables: SYNDICATOR_DATA')
+    expect(fs.getText(save)).toBe(contents)
+  })
+
   it('preserves source offsets, empty positions, quantities and instance fields', () => {
     const root = parseSavedVariables(snapshot('样本')).globals.get('SYNDICATOR_DATA')
     const {

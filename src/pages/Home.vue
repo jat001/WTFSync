@@ -8,13 +8,13 @@ import { useModal } from '../composables/useModal'
 import { useSettings } from '../composables/useSettings'
 import { useSync } from '../composables/useSync'
 import type { AddonProfile } from '../core/profile'
+import { basename } from '../core/paths'
 import { openDirectory } from '../lib/open'
 import { summarizeReport, triggerLabels } from '../lib/sync-text'
 import { isTauri } from '../lib/tauri'
 import { formatTime } from '../lib/time'
 import { gameVersionItems } from '../lib/wow-flavors'
 import { defaultProfile, findProfile } from '../profiles'
-import { bgnext } from '../profiles/bgnext'
 
 const toast = useToast()
 const { settings } = useSettings()
@@ -132,7 +132,8 @@ const timeline = computed(() =>
 )
 
 async function onSync() {
-  const firstBgNextSync = profile.value.id === bgnext.id && !status.value?.outputExists
+  const firstSync = !status.value?.outputExists
+  const addon = basename(profile.value.outputDir)
   const outcomes = await sync('manual', profile.value)
   const outcome = outcomes[0]
   if (!outcome) {
@@ -169,8 +170,8 @@ async function onSync() {
   } else {
     toast.add({
       title: '同步完成',
-      description: firstBgNextSync
-        ? `${summarizeReport(outcome.report)}。请重启游戏并启用 BGNextAccounts。`
+      description: firstSync
+        ? `${summarizeReport(outcome.report)}。请重启游戏并启用 ${addon}。`
         : `${summarizeReport(outcome.report)}。请在游戏中输入 /reload 生效`,
       icon: 'i-lucide-circle-check',
       color: 'success',
