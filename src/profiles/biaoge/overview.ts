@@ -9,6 +9,8 @@ import {
   type LuaTable,
 } from '../../core/lua/ast'
 import { equipmentSlots } from '../../lib/equipment-slots'
+import { itemLinkFields } from '../../lib/wow-item-link'
+import type { ForeverRuleset } from '../../lib/wow-realms'
 import type { Character } from '../../core/profile'
 import {
   currencyNames,
@@ -52,8 +54,10 @@ interface Equipment {
   slot: number
   part: string
   name: string
+  link?: string
   level?: number
   quality?: number
+  iconTexture?: number
   storage?: { bags?: number; bank?: number; mail?: number }
 }
 
@@ -83,6 +87,7 @@ export interface OverviewCharacter extends CharacterSummary {
   account: string
   /** BGNext's key for the client family in its character store. */
   family?: string
+  ruleset?: ForeverRuleset
   gold?: number
   note?: string
   restedXp?: number
@@ -226,9 +231,9 @@ export function readEquipment(gear: LuaNode | undefined, bag?: LuaNode): Equipme
     const slot = typeof key === 'boolean' ? 0 : Number(key)
     const part = equipmentSlots[slot - 1]
     const link = textField(entry, 'link')
-    const name = link && /\|Hitem:[^|]*\|h\[([^\]]+)\]\|h/.exec(link)?.[1]
-    if (!part || !name) continue
-    const itemId = numberField(entry, 'itemID') ?? Number(/\|Hitem:(\d+)/.exec(link)?.[1])
+    const { name, id, quality } = itemLinkFields(link)
+    if (!part || !name || !id) continue
+    const itemId = numberField(entry, 'itemID') ?? numberField(entry, 'itemId') ?? id
     const carried = numberField(valueOf(bag, 'bag'), itemId)
     const keyring = numberField(valueOf(bag, 'bagKey'), itemId)
     const bank = numberField(valueOf(bag, 'bank'), itemId)
@@ -239,8 +244,10 @@ export function readEquipment(gear: LuaNode | undefined, bag?: LuaNode): Equipme
       slot,
       part,
       name,
+      link,
       level: numberField(entry, 'level') ?? numberField(entry, 'itemLevel'),
-      quality: numberField(entry, 'quality'),
+      quality: numberField(entry, 'quality') ?? quality,
+      iconTexture: numberField(entry, 'icon'),
       storage:
         bags !== undefined || bank !== undefined || mail !== undefined
           ? { bags, bank, mail }

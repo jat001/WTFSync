@@ -15,6 +15,8 @@ import {
 import { fillTemplate } from '../../core/template'
 import { toCrlf } from '../../core/text'
 import { parseTocFiles } from '../../core/toc'
+import { foreverCharacterKey } from '../../lib/wow-realms'
+import { loadForeverRulesets } from '../syndicator/rulesets'
 import { readBGNextOverview } from './bgnext-overview'
 import { readBills } from './bills'
 import { readCharacterSummaries, readOverview } from './overview'
@@ -106,6 +108,16 @@ export async function loadBiaoGeOverview(
     name === BGNEXT_SAVE_FILE
       ? readBGNextOverview(root, id, basename(gameDir), raids)
       : readOverview(root, id, raids.instances)
+  const missingRulesets = characters.filter(
+    ({ family, ruleset }) => family === 'forever' && !ruleset,
+  )
+  if (missingRulesets.length) {
+    const rulesets = await loadForeverRulesets(fs, gameDir, id)
+    for (const character of missingRulesets) {
+      const key = foreverCharacterKey(character.name)
+      if (key) character.ruleset = rulesets.get(key) ?? undefined
+    }
+  }
   return { modifiedAt, characters }
 }
 

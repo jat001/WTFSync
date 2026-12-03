@@ -2,12 +2,17 @@
 import type { TableColumn } from '@nuxt/ui'
 import { computed } from 'vue'
 
+import { useItemCatalog } from '../composables/useItemCatalog'
 import { formatGold } from '../lib/gold'
+import { itemLinkFields } from '../lib/wow-item-link'
 import type { RaidBill } from '../profiles/biaoge/bills'
+import type { InventoryItem } from '../profiles/syndicator/inventory'
+import WowItemLabel from './WowItemLabel.vue'
+import WowPlayerName from './WowPlayerName.vue'
 
-const { bill } = defineProps<{ bill: RaidBill }>()
+const { bill, gameDir } = defineProps<{ bill: RaidBill; gameDir: string }>()
 type Group = RaidBill['groups'][number]
-type Line = RaidBill['groups'][number]['lines'][number]
+type Line = Group['lines'][number] & { tooltipItem?: InventoryItem }
 
 const amountColumn: TableColumn<Line> = {
   accessorKey: 'amount',
@@ -30,15 +35,36 @@ const expenseColumns: TableColumn<Line>[] = [
 ]
 const tableUi = { th: 'px-3 py-1.5 text-xs', td: 'px-3 py-1.5 whitespace-normal text-xs' }
 
-const incomeGroups = computed(() => bill.groups.filter(({ kind }) => kind !== 'expense'))
+const groups = computed(() =>
+  bill.groups.map((group) => ({ ...group, lines: group.lines.map(withTooltipItem) })),
+)
+const incomeGroups = computed(() => groups.value.filter(({ kind }) => kind !== 'expense'))
 const expenses = computed(() =>
-  bill.groups.filter(({ kind }) => kind === 'expense').flatMap(({ lines }) => lines),
+  groups.value.filter(({ kind }) => kind === 'expense').flatMap(({ lines }) => lines),
+)
+const items = computed(() =>
+  groups.value.flatMap(({ lines }) => lines.flatMap(({ tooltipItem }) => tooltipItem ?? [])),
+)
+const { catalog } = useItemCatalog(
+  computed(() => gameDir),
+  items,
+  computed(() => bill),
 )
 const overview = computed(() => [
   { label: '总收入', value: bill.income },
   { label: '总支出', value: bill.expense },
   { label: '净收入', value: bill.net },
 ])
+
+function withTooltipItem(line: Group['lines'][number]): Line {
+  if (!line.itemLink) return line
+  const item = itemLinkFields(line.itemLink)
+  if (!item.id) return line
+  return {
+    ...line,
+    tooltipItem: { ...item, name: item.name ?? line.item, itemLevel: line.itemLevel },
+  }
+}
 
 function groupTotal({ lines }: Group): number | undefined {
   if (!lines.some(({ amount }) => amount !== undefined)) return undefined
@@ -93,12 +119,18 @@ function groupTotal({ lines }: Group): number | undefined {
               :ui="tableUi"
             >
               <template #item-cell="{ row }">
-                <span class="wrap-break-word text-highlighted select-text">{{
-                  row.original.item
-                }}</span>
+                <WowItemLabel
+                  :name="row.original.item"
+                  :item="row.original.tooltipItem"
+                  :catalog="catalog"
+                />
               </template>
               <template #buyer-cell="{ row }">
-                <span class="wrap-break-word select-text">{{ row.original.buyer || '—' }}</span>
+                <WowPlayerName
+                  class="wrap-break-word select-text"
+                  :name="row.original.buyer || '—'"
+                  :class-file="row.original.buyerClass"
+                />
               </template>
               <template #amount-cell="{ row }">
                 <span class="whitespace-nowrap tabular-nums text-highlighted select-text">
@@ -129,9 +161,11 @@ function groupTotal({ lines }: Group): number | undefined {
           </template>
           <UTable v-if="expenses.length" :data="expenses" :columns="expenseColumns" :ui="tableUi">
             <template #item-cell="{ row }">
-              <span class="wrap-break-word text-highlighted select-text">{{
-                row.original.item
-              }}</span>
+              <WowItemLabel
+                :name="row.original.item"
+                :item="row.original.tooltipItem"
+                :catalog="catalog"
+              />
             </template>
             <template #amount-cell="{ row }">
               <span class="whitespace-nowrap tabular-nums select-text">

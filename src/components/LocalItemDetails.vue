@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { itemIcon, itemLines, type ItemCatalog } from '../lib/item-catalog'
+import { itemIcon, itemLines, itemQuality, type ItemCatalog } from '../lib/item-catalog'
 import { itemQualityColor, itemToneColors } from '../lib/item-colors'
 import type { InventoryItem } from '../profiles/syndicator/inventory'
 
@@ -19,7 +19,7 @@ const icon = computed(() => itemIcon(props.catalog, props.item.id, props.item.ic
   <div class="min-w-0 space-y-2 text-sm leading-snug text-white">
     <div v-if="heading" class="flex items-center gap-2 font-semibold text-white">
       <img v-if="icon" :src="icon" alt="" class="size-7 shrink-0 rounded" />
-      <span :style="{ color: itemQualityColor(item.quality) }">{{ item.name }}</span>
+      <span :style="{ color: itemQualityColor(itemQuality(catalog, item)) }">{{ item.name }}</span>
     </div>
     <ul v-if="lines.length" class="space-y-0.5">
       <li

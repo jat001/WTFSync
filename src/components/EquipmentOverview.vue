@@ -6,11 +6,12 @@ import {
   enchantDetails,
   itemIcon,
   itemLevel,
+  itemQuality,
   itemSockets,
   type ItemCatalog,
 } from '../lib/item-catalog'
 import { equipmentSlotTextures } from '../lib/equipment-slots'
-import { itemQualityColor, itemToneColors } from '../lib/item-colors'
+import { itemQualityColor, itemToneColors, lightItemQualityColor } from '../lib/item-colors'
 import type { Container, InventoryItem, InventorySlot } from '../profiles/syndicator/inventory'
 import LocalItemDetails from './LocalItemDetails.vue'
 
@@ -30,16 +31,6 @@ const slotGroups = [
   { name: 'weapons', slots: [16, 17, 18], tooltipSide: 'top' },
 ] as const
 const armoryQualityColors: Record<number, string> = { 3: '#0081ff', 4: '#c600ff' }
-const lightQualityColors = [
-  '#666666',
-  'var(--ui-text-highlighted)',
-  '#167300',
-  '#005db9',
-  '#8e00b5',
-  '#a64c00',
-  '#795d1e',
-  '#006d85',
-]
 const popup = {
   content:
     'h-auto max-h-[70vh] w-72 max-w-[calc(100vw-24px)] items-start overflow-y-auto rounded-lg bg-slate-900 p-3 text-slate-100',
@@ -57,6 +48,7 @@ const groups = computed(() => {
       const slot = slots.get(index)
       if (!slot) return []
       const { item } = slot
+      const quality = item && itemQuality(props.catalog, item)
       const matches =
         !term.value ||
         (item &&
@@ -66,9 +58,8 @@ const groups = computed(() => {
         {
           slot,
           matches,
-          qualityColor:
-            item && (armoryQualityColors[item.quality ?? 1] ?? itemQualityColor(item.quality)),
-          lightQualityColor: lightQualityColors[item?.quality ?? 1] ?? lightQualityColors[1],
+          qualityColor: item && (armoryQualityColors[quality ?? 1] ?? itemQualityColor(quality)),
+          lightQualityColor: lightItemQualityColor(quality),
           level: item && itemLevel(props.catalog, item),
           icon: item && itemIcon(props.catalog, item.id, item.iconTexture),
           emptyIcon: !item ? props.catalog?.icons[equipmentSlotTextures[index - 1]] : undefined,

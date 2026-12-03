@@ -1,12 +1,8 @@
 import { computed, type Ref } from 'vue'
-import { pathKey } from '../core/paths'
-import { shortRealmName } from '../lib/wow-realms'
+import { basename, pathKey } from '../core/paths'
+import { foreverRuleset, foreverRulesetLabel, shortRealmName } from '../lib/wow-realms'
 import type { InventoryAccount } from '../profiles/syndicator/inventory'
 import { useSettings } from './useSettings'
-
-function realmName(realm?: string): string {
-  return realm ? shortRealmName(realm) : '未知服务器'
-}
 
 export function useInventorySelection(
   gameDir: Readonly<Ref<string>>,
@@ -14,6 +10,8 @@ export function useInventorySelection(
 ) {
   const { settings } = useSettings()
   const directory = computed(() => pathKey(gameDir.value))
+  const isForever = computed(() => basename(directory.value) === '_forever_')
+  const realmFieldLabel = computed(() => (isForever.value ? '规则集' : '服务器'))
   const selection = computed(() => settings.inventorySelections[directory.value])
   const accountOptions = computed(() => data.value?.accounts.map((entry) => entry.account) ?? [])
   const accountId = computed({
@@ -40,10 +38,15 @@ export function useInventorySelection(
     return characters?.find(({ key }) => key === remembered) ?? characters?.[0]
   })
 
+  function realmKey(realm?: string): string {
+    if (isForever.value) return foreverRuleset(realm) ?? 'unknown'
+    return realm ? shortRealmName(realm) : '未知服务器'
+  }
+
   const charactersByRealm = computed(() => {
     const groups = new Map<string, InventoryAccount['characters']>()
     for (const entry of account.value?.characters ?? []) {
-      const realm = realmName(entry.realm)
+      const realm = realmKey(entry.realm)
       const group = groups.get(realm) ?? []
       group.push(entry)
       groups.set(realm, group)
@@ -52,8 +55,11 @@ export function useInventorySelection(
   })
   const realmOptions = computed(() =>
     [...charactersByRealm.value.keys()]
-      .sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }))
-      .map((realm) => ({ value: realm, label: realm })),
+      .map((value) => ({
+        value,
+        label: isForever.value ? foreverRulesetLabel(foreverRuleset(value)) : value,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN', { numeric: true })),
   )
 
   function rememberCharacter(id: string) {
@@ -68,7 +74,7 @@ export function useInventorySelection(
   }
 
   const selectedRealm = computed({
-    get: () => (character.value ? realmName(character.value.realm) : ''),
+    get: () => (character.value ? realmKey(character.value.realm) : ''),
     set(realm: string) {
       if (realm === selectedRealm.value) return
       const firstCharacter = charactersByRealm.value.get(realm)?.[0]
@@ -92,6 +98,7 @@ export function useInventorySelection(
     accountId,
     accountOptions,
     selectedRealm,
+    realmFieldLabel,
     realmOptions,
     character,
     characterId,

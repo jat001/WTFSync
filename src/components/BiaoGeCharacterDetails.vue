@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
+import { useItemCatalog } from '../composables/useItemCatalog'
 import { formatTime } from '../lib/time'
 import { wowClasses } from '../lib/wow-classes'
+import { itemLinkFields } from '../lib/wow-item-link'
 import { activeRaidLocks, type OverviewCharacter } from '../profiles/biaoge/overview'
+import WowItemLabel from './WowItemLabel.vue'
 
-const { character, now } = defineProps<{ character: OverviewCharacter; now: number }>()
+const { character, now, gameDir } = defineProps<{
+  character: OverviewCharacter
+  now: number
+  gameDir: string
+}>()
 const tab = ref('raids')
 if (character.equipment.length) {
   tab.value = 'equipment'
@@ -43,13 +50,18 @@ const tags = computed(() =>
     .join(' · '),
 )
 const raids = computed(() => activeRaidLocks(character, now))
-const itemQualityClasses: Record<number, string> = {
-  0: 'text-muted',
-  2: 'text-green-700 dark:text-green-400',
-  3: 'text-blue-700 dark:text-blue-400',
-  4: 'text-violet-700 dark:text-violet-400',
-  5: 'text-orange-700 dark:text-orange-400',
-}
+const equipment = computed(() =>
+  character.equipment.map((entry) => ({
+    ...itemLinkFields(entry.link),
+    ...entry,
+    itemLevel: entry.level,
+  })),
+)
+const { catalog } = useItemCatalog(
+  computed(() => gameDir),
+  equipment,
+  computed(() => character),
+)
 
 function storageText(
   storage: NonNullable<OverviewCharacter['equipment'][number]['storage']>,
@@ -85,9 +97,9 @@ function questStatus(quest: OverviewCharacter['quests'][number]): string {
     <UTabs v-model="tab" :items="tabs" :content="false" size="sm" class="w-full" />
 
     <template v-if="tab === 'equipment'">
-      <div v-if="character.equipment.length" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div v-if="equipment.length" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div
-          v-for="item in character.equipment"
+          v-for="item in equipment"
           :key="item.slot"
           class="min-w-0 rounded-md border border-default px-3 py-2"
         >
@@ -95,11 +107,8 @@ function questStatus(quest: OverviewCharacter['quests'][number]): string {
             <span>{{ item.part }}</span>
             <span v-if="item.level !== undefined" class="tabular-nums">装等 {{ item.level }}</span>
           </div>
-          <p
-            class="mt-1 text-sm font-medium wrap-break-word select-text"
-            :class="itemQualityClasses[item.quality ?? 1] ?? 'text-highlighted'"
-          >
-            {{ item.name }}
+          <p class="mt-1 text-sm font-medium">
+            <WowItemLabel :name="item.name" :item="item" :catalog="catalog" :equipped="equipment" />
           </p>
           <p v-if="item.storage && storageText(item.storage)" class="mt-0.5 text-xs text-muted">
             {{ storageText(item.storage) }}

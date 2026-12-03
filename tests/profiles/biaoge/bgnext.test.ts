@@ -7,6 +7,7 @@ import { parseSavedVariables } from '../../../src/core/lua/parser'
 import { joinPath } from '../../../src/core/paths'
 import { watchSources } from '../../../src/core/watcher'
 import { addonDir } from '../../../src/core/wow'
+import { itemLinkFields } from '../../../src/lib/wow-item-link'
 import {
   BGLITE_SAVE_FILE,
   BGNEXT_SAVE_FILE,
@@ -40,7 +41,7 @@ const save = `BiaoGe = {
       forever = {
         [0] = { ["星光 微雨"] = {
           class = "PALADIN", money = 34567, level = 35, itemLevel = 32.5,
-          equipment = { [16] = { link = "|Hitem:123|h[测试武器]|h", itemLevel = 40, quality = 3 } },
+          equipment = { [16] = { link = "|cnIQ3:|Hitem:123:17:19::::|h[测试武器]|h|r", itemLevel = 40 } },
           raidStates = { BDforever = { progress = 3, total = 8, resetsAt = 1900000000 } },
           currencies = { undermineReal = 0, honorPoints = { quantity = 20 } },
           activityStates = { bootyBayWeekly = { status = "incomplete", resetsAt = 1900000000 } },
@@ -80,13 +81,60 @@ describe('BGNext SavedVariables', () => {
       level: 35,
       itemLevel: 32.5,
       gold: 3.4567,
-      equipment: [{ name: '测试武器', level: 40 }],
+      equipment: [{ name: '测试武器', level: 40, quality: 3 }],
       raids: [{ name: '测试角色总览副本', progress: '3 / 8', resetAt: 1_900_000_000_000 }],
       currencies: [{ count: 0 }, { count: 20 }],
       quests: [{ name: '藏宝海湾周常', unfinished: true }],
       professions: [{ name: '炼金转化', resetAt: 1_900_000_100_000 }],
       skills: [{ name: '烹饪', progress: '50 / 100' }],
     })
+    expect(itemLinkFields(characters[0].equipment[0].link)).toMatchObject({
+      id: 123,
+      enchant: 17,
+      gems: [19],
+      quality: 3,
+    })
+  })
+
+  it('joins Forever rulesets by both names in the same account', async () => {
+    const fs = new MemoryFileSystem()
+    fs.setFile(
+      bgNextPath,
+      `BiaoGe = {
+      realmName = { [0] = "PvP" },
+      BGNext = { ownCharacters = { forever = { [0] = {
+        ["星光 微雨"] = {}, ["星光 流火"] = {}, ["晨曦 青山"] = {},
+        ["青鸟 春风"] = { realmName = "专家模式" }, ["远山 飞羽"] = {},
+      } } } },
+    }`,
+    )
+    fs.setFile(
+      savedVariablesPath(gameDir, account, 'Syndicator.lua'),
+      `SYNDICATOR_DATA = {
+      Characters = {
+        ["星光 微雨-RP"] = { details = { character = "星光-微雨", realm = "RP" } },
+        ["晨曦 青山-RP"] = { details = { character = "晨曦 青山", realm = "RP" } },
+        ["晨曦 青山-PvP"] = { details = { character = "晨曦 青山", realm = "PvP" } },
+        ["青鸟 春风-PvE"] = { details = { character = "青鸟 春风", realm = "PvE" } },
+        ["远山 飞羽-PvE"] = { details = { character = "远山 飞羽", realm = "PvE" } },
+      },
+    }`,
+    )
+    fs.setFile(
+      savedVariablesPath(gameDir, '123456#2', 'Syndicator.lua'),
+      `SYNDICATOR_DATA = {
+      Characters = { ["星光 流火-PvP"] = { details = { character = "星光 流火", realm = "PvP" } } },
+    }`,
+    )
+    const { characters } = await loadBiaoGeOverview(fs, gameDir, account, BGNEXT_SAVE_FILE)
+    expect(characters.map(({ name, realmId, ruleset }) => [name, realmId, ruleset])).toEqual([
+      ['星光 微雨', 0, 'RP'],
+      ['星光 流火', 0, undefined],
+      ['晨曦 青山', 0, undefined],
+      ['青鸟 春风', 0, 'HC'],
+      ['远山 飞羽', 0, 'PvE'],
+    ])
+    expect(fs.log).toEqual([])
   })
 
   it('archives Forever bills independently of BGLite and watches both save files', async () => {
@@ -99,7 +147,7 @@ describe('BGNext SavedVariables', () => {
     }`
     fs.setFile(raidSource, raids)
     const billSave = `BiaoGe = { UBRSforever = {
-      boss1 = { zhuangbei1 = "测试装备", jine1 = "120" },
+      boss1 = { zhuangbei1 = "|cnIQ4:|Hitem:125|h[测试装备]|h|r", maijia1 = "测试买家", class1 = "WARRIOR", itemLevel1 = 65, jine1 = "120" },
       boss11 = { zhuangbei1 = "迟到", jine1 = 30 },
       boss12 = { zhuangbei1 = "补贴", jine1 = 50 },
       boss13 = { jine4 = 10 },
@@ -126,6 +174,11 @@ describe('BGNext SavedVariables', () => {
     expect(updated.bills[0].name).toBe('更新后的副本')
     const pending = recordBillSnapshots(emptyBillHistory, [next, lite], 100)
     const manual = archiveCurrentBill(pending, bill)
+    expect(Object.values(manual.archived)[0].groups[0].lines[0]).toMatchObject({
+      itemLink: '|cnIQ4:|Hitem:125|h[测试装备]|h|r',
+      itemLevel: 65,
+      buyerClass: 'WARRIOR',
+    })
     const changed: string[] = []
     const watcher = await watchSources(
       fs,

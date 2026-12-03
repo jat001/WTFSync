@@ -44,6 +44,7 @@ const {
   accountId,
   accountOptions,
   selectedRealm,
+  realmFieldLabel,
   realmOptions,
   character,
   characterId,
@@ -211,8 +212,12 @@ function inspect(box: Container, slot: InventorySlot) {
             <AppSelect v-model="guildId" :items="guildOptions" aria-label="公会" />
           </UFormField>
           <template v-if="showsCharacter && characterOptions.length">
-            <UFormField label="服务器" class="max-w-full">
-              <AppSelect v-model="selectedRealm" :items="realmOptions" aria-label="服务器" />
+            <UFormField :label="realmFieldLabel" class="max-w-full">
+              <AppSelect
+                v-model="selectedRealm"
+                :items="realmOptions"
+                :aria-label="realmFieldLabel"
+              />
             </UFormField>
             <UFormField label="角色" class="max-w-full">
               <AppSelect v-model="characterId" :items="characterOptions" aria-label="角色" />

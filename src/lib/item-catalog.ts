@@ -289,6 +289,10 @@ export function itemLevel(catalog: ItemCatalog | undefined, item: InventoryItem)
   return item.itemLevel ?? number(catalog?.tables.ItemSparse?.[item.id ?? 0], 'ItemLevel')
 }
 
+export function itemQuality(catalog: ItemCatalog | undefined, item: InventoryItem) {
+  return item.quality ?? number(catalog?.tables.ItemSparse?.[item.id ?? 0], 'OverallQualityID')
+}
+
 function enchantmentText(row: Row | undefined) {
   const template = string(row, 'Name_lang')
   const points = list(row, 'EffectPointsMin')

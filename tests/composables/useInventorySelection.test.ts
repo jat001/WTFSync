@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { shallowRef } from 'vue'
-import type { InventoryAccount } from '../../src/profiles/syndicator/inventory'
+import { parseSavedVariables } from '../../src/core/lua/parser'
+import { readInventory, type InventoryAccount } from '../../src/profiles/syndicator/inventory'
 import type { Settings } from '../../src/composables/useSettings'
 
 const dir = 'C:\\WoW\\_classic_titan_'
@@ -119,4 +120,40 @@ it('filters characters by realm and groups renamed Time realms under their base 
   await vi.waitFor(() =>
     expect(stored.inventorySelections?.['d:/wow/_classic_titan_']?.characters).toEqual({ A: 'A5' }),
   )
+})
+
+it('groups Forever characters by ruleset and remembers their original character keys', async () => {
+  const { useInventorySelection } = await import('../../src/composables/useInventorySelection')
+  const { settingsReady } = await import('../../src/composables/useSettings')
+  await settingsReady
+  const gameDir = shallowRef('C:\\WoW\\_forever_')
+  const save = parseSavedVariables(`SYNDICATOR_DATA = {
+    Characters = {
+      ["甲 一-RP"] = { details = { character = "甲 一", realm = "RP" } },
+      ["乙 二-RP"] = { details = { character = "乙 二", realm = "角色扮演" } },
+      ["丙 三-PvE"] = { details = { character = "丙 三", realm = "PvE" } },
+      ["未记录"] = { details = { character = "未记录", realm = "" } },
+    },
+    Guilds = { ["示例公会-RP"] = { details = { guild = "示例公会", realm = "RP" } } },
+  }`)
+  const inventory = readInventory(save.globals.get('SYNDICATOR_DATA'), '_forever_')
+  const data = shallowRef({ accounts: [{ account: 'A', modifiedAt: null, ...inventory }] })
+  const selection = useInventorySelection(gameDir, data)
+
+  expect(selection.realmFieldLabel.value).toBe('规则集')
+  expect(selection.realmOptions.value).toEqual(
+    expect.arrayContaining([
+      { value: 'RP', label: '角色扮演' },
+      { value: 'PvE', label: '普通' },
+      { value: 'unknown', label: '规则集未记录' },
+    ]),
+  )
+  expect(inventory.guilds[0].label).toBe('示例公会 · 角色扮演')
+  selection.selectedRealm.value = 'RP'
+  expect(selection.characterOptions.value.map(({ value }) => value).sort()).toEqual(
+    ['乙 二-RP', '甲 一-RP'].sort(),
+  )
+  selection.characterId.value = '乙 二-RP'
+  expect(useInventorySelection(gameDir, data).characterId.value).toBe('乙 二-RP')
+  expect(useInventorySelection(gameDir, data).selectedRealm.value).toBe('RP')
 })

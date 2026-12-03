@@ -9,12 +9,17 @@ import {
   type LuaNode,
   type LuaTable,
 } from '../../core/lua/ast'
+import { classFileFromColor, wowClasses } from '../../lib/wow-classes'
+import { itemLinkFields } from '../../lib/wow-item-link'
 import type { BillLayout } from './raid-catalog'
 
 const billLineSchema = z.object({
   slot: z.number(),
   item: z.string(),
+  itemLink: z.string().optional(),
+  itemLevel: z.number().optional(),
   buyer: z.string().optional(),
+  buyerClass: z.string().optional(),
   amount: z.number().optional(),
   amountText: z.string().optional(),
   debt: z.number().optional(),
@@ -84,6 +89,25 @@ function numeric(node: LuaNode | undefined): number | undefined {
   return Number.isFinite(value) ? value : undefined
 }
 
+function buyerClass(table: LuaTable, slot: number, buyer: LuaNode | undefined): string | undefined {
+  const explicit = asString(valueOf(table, `class${slot}`))?.toUpperCase()
+  if (explicit && wowClasses[explicit]) return explicit
+  const color = valueOf(table, `color${slot}`)
+  const rgb = [1, 2, 3].map((index) => asNumber(valueOf(color, index)))
+  if (rgb.every((value): value is number => value !== undefined && value >= 0 && value <= 1)) {
+    const saved = rgb
+      .map((value) =>
+        Math.round(value * 255)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+    const matched = classFileFromColor(saved)
+    if (matched) return matched
+  }
+  return classFileFromColor(/\|c[0-9a-f]{2}([0-9a-f]{6})/i.exec(asString(buyer) ?? '')?.[1])
+}
+
 function epochTime(seconds: number | undefined): number | undefined {
   return seconds !== undefined && seconds > 0 && seconds < 253_402_300_800
     ? seconds * 1000
@@ -108,8 +132,12 @@ function readLines(table: LuaTable, kind: BillGroup['kind']): BillLine[] {
   }
   const lines: BillLine[] = []
   for (const slot of [...slots].sort((a, b) => a - b)) {
-    const item = displayText(valueOf(table, `zhuangbei${slot}`))
-    const buyer = displayText(valueOf(table, `maijia${slot}`))
+    const itemNode = valueOf(table, `zhuangbei${slot}`)
+    const rawLink = asString(itemNode)
+    const itemLink = itemLinkFields(rawLink).id === undefined ? undefined : rawLink
+    const item = displayText(itemNode)
+    const buyerNode = valueOf(table, `maijia${slot}`)
+    const buyer = displayText(buyerNode)
     const amountNode = valueOf(table, `jine${slot}`)
     const amount = numeric(amountNode)
     const amountText = amount === undefined ? displayText(amountNode) : ''
@@ -124,7 +152,10 @@ function readLines(table: LuaTable, kind: BillGroup['kind']): BillLine[] {
       item:
         item.replace(/^\[(.+)\]$/, '$1') ||
         (kind === 'fine' ? '罚款' : kind === 'expense' ? '支出' : '未命名项目'),
+      itemLink,
+      itemLevel: itemLink ? numeric(valueOf(table, `itemLevel${slot}`)) : undefined,
       buyer: buyer || undefined,
+      buyerClass: buyer ? buyerClass(table, slot, buyerNode) : undefined,
       amount,
       amountText: amountText || undefined,
       debt: debt || undefined,

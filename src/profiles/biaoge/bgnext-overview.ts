@@ -7,6 +7,7 @@ import {
   type LuaNode,
   type LuaTable,
 } from '../../core/lua/ast'
+import { foreverRuleset } from '../../lib/wow-realms'
 import { currencyNames, difficultyNames } from './overview-names'
 import {
   numberField,
@@ -166,8 +167,9 @@ export function readBGNextOverview(
       if (typeof realmId !== 'number') continue
       for (const [name, entry] of tableEntries(players)) {
         if (typeof name !== 'string' || !name || entry.kind !== 'table') continue
+        const savedRealmName = asString(valueOf(entry, 'realmName'))
         const realm =
-          asString(valueOf(entry, 'realmName')) ||
+          savedRealmName ||
           asString(valueOf(valueOf(root, 'realmName'), realmId)) ||
           String(realmId)
         const copper = numberField(entry, 'money')
@@ -177,6 +179,7 @@ export function readBGNextOverview(
           realmId,
           realm,
           name,
+          ruleset: family === 'forever' ? foreverRuleset(savedRealmName) : undefined,
           classFile: asString(valueOf(entry, 'class')),
           faction: asString(valueOf(entry, 'faction')),
           level: numberField(entry, 'level'),

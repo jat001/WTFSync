@@ -8,7 +8,8 @@ import {
 } from '../../core/lua/ast'
 import { ProfileDataError } from '../../core/profile'
 import { equipmentSlots } from '../../lib/equipment-slots'
-import { shortRealmName } from '../../lib/wow-realms'
+import { itemLinkFields } from '../../lib/wow-item-link'
+import { foreverRuleset, foreverRulesetLabel, shortRealmName } from '../../lib/wow-realms'
 
 export const syndicator = { sourceFiles: ['Syndicator.lua'] } as const
 export type InventoryView = 'equipped' | 'bags' | 'bank' | 'guild' | 'warband'
@@ -93,25 +94,18 @@ function numericEntries(node: LuaNode | undefined) {
 
 function readItem(node: LuaNode | undefined): InventoryItem | undefined {
   const link = asString(valueOf(node, 'itemLink'))
-  const payload = link && /\|Hitem:([\d:-]+)/.exec(link)?.[1]
-  const fields = payload ? payload.split(':') : []
-  const id = asNumber(valueOf(node, 'itemID')) ?? (Number(fields[0]) || undefined)
+  const fields = itemLinkFields(link)
+  const id = asNumber(valueOf(node, 'itemID')) ?? fields.id
   if (!link && !id) return undefined
-  const name = link && /\|h\[([^\]]+)\]\|h/.exec(link)?.[1]
-  const gemSlots = fields.slice(2, 6).map(Number)
-  while (gemSlots.length && !gemSlots[gemSlots.length - 1]) gemSlots.pop()
   return {
+    ...fields,
     id,
-    name: name?.replace(/\|A[^|]+\|a|\|T[^|]+\|t/g, '').trim() || (id ? `物品 #${id}` : '未知物品'),
+    name: fields.name ?? (id ? `物品 #${id}` : '未知物品'),
     count: asNumber(valueOf(node, 'itemCount')),
-    quality: asNumber(valueOf(node, 'quality')),
+    quality: asNumber(valueOf(node, 'quality')) ?? fields.quality,
     iconTexture: asNumber(valueOf(node, 'iconTexture')),
     bound: flag(node, 'isBound'),
     itemLevel: asNumber(valueOf(node, 'itemLevel')),
-    link,
-    enchant: Number(fields[1]) || undefined,
-    gems: gemSlots.filter((gem) => gem > 0),
-    gemSlots,
   }
 }
 
@@ -187,11 +181,14 @@ function owners<T>(node: LuaNode | undefined, read: (key: string, owner: LuaNode
   return result
 }
 
-function label(key: string, owner: LuaNode, field: string) {
+function label(key: string, owner: LuaNode, field: string, flavor: string) {
   const details = valueOf(owner, 'details')
   const name = asString(valueOf(details, field))
   const realm = asString(valueOf(details, 'realm'))
-  return name && realm ? `${name} · ${shortRealmName(realm)}` : key
+  if (!name || !realm) return key
+  const group =
+    flavor === '_forever_' ? foreverRulesetLabel(foreverRuleset(realm)) : shortRealmName(realm)
+  return `${name} · ${group}`
 }
 
 function readWarband(node: LuaNode | undefined): BankInventory | undefined {
@@ -204,6 +201,14 @@ function readWarband(node: LuaNode | undefined): BankInventory | undefined {
   return { money: amount, tabs: tabs(pages) }
 }
 
+export function readSyndicatorCharacterIdentity(character: LuaNode) {
+  const details = valueOf(character, 'details')
+  return {
+    realm: asString(valueOf(details, 'realm')),
+    name: asString(valueOf(details, 'character')),
+  }
+}
+
 export function readInventory(
   root: LuaNode | undefined,
   flavor: string,
@@ -212,9 +217,8 @@ export function readInventory(
   return {
     characters: owners(valueOf(root, 'Characters'), (key, character) => ({
       key,
-      realm: asString(valueOf(valueOf(character, 'details'), 'realm')),
-      name: asString(valueOf(valueOf(character, 'details'), 'character')),
-      label: label(key, character, 'character'),
+      ...readSyndicatorCharacterIdentity(character),
+      label: label(key, character, 'character', flavor),
       money: money(character),
       equipped: equipment(valueOf(character, 'equipped')),
       bags: bags(character, 'bags', flavor),
@@ -222,7 +226,7 @@ export function readInventory(
     })).sort((a, b) => a.label.localeCompare(b.label, 'zh-CN')),
     guilds: owners(valueOf(root, 'Guilds'), (key, guild) => ({
       key,
-      label: label(key, guild, 'guild'),
+      label: label(key, guild, 'guild', flavor),
       visited: flag(valueOf(guild, 'details'), 'visited'),
       money: money(guild),
       tabs: tabs(valueOf(guild, 'bank')),

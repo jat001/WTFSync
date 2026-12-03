@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 
 import AppSelect from '../components/AppSelect.vue'
 import BiaoGeCharacterDetails from '../components/BiaoGeCharacterDetails.vue'
+import WowPlayerName from '../components/WowPlayerName.vue'
 import { useGameDirectoryPicker } from '../composables/useGameDirectoryPicker'
 import { useSettings } from '../composables/useSettings'
 import { useSync } from '../composables/useSync'
@@ -13,9 +14,8 @@ import { tauriFs } from '../core/tauri-fs'
 import { openDirectory } from '../lib/open'
 import { failureLabels } from '../lib/sync-text'
 import { formatTime } from '../lib/time'
-import { wowClasses } from '../lib/wow-classes'
 import { gameVersionItems } from '../lib/wow-flavors'
-import { shortRealmName } from '../lib/wow-realms'
+import { foreverRulesetLabel, shortRealmName } from '../lib/wow-realms'
 import {
   BGLITE_SAVE_FILE,
   BGNEXT_SAVE_FILE,
@@ -155,20 +155,31 @@ const accountItems = computed(() => [
 const allCharacters = computed(() =>
   (currentSnapshot.value?.overviews ?? []).flatMap(({ characters }) => characters),
 )
+const realmFilterLabel = computed(() => (settings.flavor === '_forever_' ? '规则集' : '服务器'))
+
+function realmKey({ family, realmId, ruleset }: OverviewCharacter): string {
+  return family === 'forever' ? `forever:${ruleset ?? ''}` : String(realmId)
+}
+
+function realmLabel({ family, realm, realmId, ruleset }: OverviewCharacter): string {
+  if (family === 'forever') return foreverRulesetLabel(ruleset)
+  return realm === String(realmId) ? `服务器 ${realmId}` : shortRealmName(realm)
+}
+
 const realms = computed(() => {
-  const names = new Map<number, string>()
-  for (const { realmId, realm } of allCharacters.value) {
-    if (!names.has(realmId) || realm !== String(realmId)) names.set(realmId, shortRealmName(realm))
+  const names = new Map<string, string>()
+  for (const character of allCharacters.value) {
+    const key = realmKey(character)
+    if (!names.has(key) || character.realm !== String(character.realmId)) {
+      names.set(key, realmLabel(character))
+    }
   }
   return names
 })
 const realmItems = computed(() => [
-  { label: '全部服务器', value: ALL },
+  { label: `全部${realmFilterLabel.value}`, value: ALL },
   ...[...realms.value]
-    .map(([id, label]) => ({
-      label: label === String(id) ? `服务器 ${id}` : label,
-      value: String(id),
-    }))
+    .map(([value, label]) => ({ label, value }))
     .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN')),
 ])
 
@@ -185,7 +196,7 @@ const rows = computed<RoleRow[]>(() => {
     .filter(
       (character) =>
         (accountFilter.value === ALL || character.account === accountFilter.value) &&
-        (realmFilter.value === ALL || String(character.realmId) === realmFilter.value) &&
+        (realmFilter.value === ALL || realmKey(character) === realmFilter.value) &&
         character.name.toLowerCase().includes(term),
     )
     .sort(
@@ -228,9 +239,8 @@ function characterKey({ account, realmId, name, family }: OverviewCharacter): st
   return JSON.stringify([account, realmId, name, family])
 }
 
-function realmName({ realmId, realm }: OverviewCharacter): string {
-  const name = realms.value.get(realmId) ?? shortRealmName(realm)
-  return name === String(realmId) ? `服务器 ${realmId}` : name
+function realmName(character: OverviewCharacter): string {
+  return realms.value.get(realmKey(character)) ?? realmLabel(character)
 }
 
 const selected = computed(() =>
@@ -392,7 +402,7 @@ async function confirmDelete() {
               v-if="realmItems.length > 2"
               v-model="realmFilter"
               :items="realmItems"
-              aria-label="筛选服务器"
+              :aria-label="`筛选${realmFilterLabel}`"
             />
             <AppSelect
               v-if="accountItems.length > 2"
@@ -418,11 +428,10 @@ async function confirmDelete() {
                   class="gap-1 p-0 font-semibold text-highlighted"
                   @click="selectedKey = characterKey(row.original.character)"
                 >
-                  <span
-                    class="size-2 shrink-0 rounded-full ring-1 ring-default"
-                    :class="wowClasses[row.original.character.classFile ?? '']?.dot ?? 'bg-muted'"
+                  <WowPlayerName
+                    :name="row.original.character.name"
+                    :class-file="row.original.character.classFile"
                   />
-                  <span>{{ row.original.character.name }}</span>
                 </UButton>
                 <p class="mt-0.5 text-xs text-muted">
                   {{ realmName(row.original.character) }}
@@ -499,12 +508,16 @@ async function confirmDelete() {
       :dismissible="!deleting"
       :ui="{ content: 'max-w-xl' }"
     >
+      <template #title>
+        <WowPlayerName :name="selected?.name ?? '角色详情'" :class-file="selected?.classFile" />
+      </template>
       <template #body>
         <BiaoGeCharacterDetails
           v-if="selected"
           :key="selectedKey"
           :character="selected"
           :now="now"
+          :game-dir="gameDir"
         />
       </template>
       <template #footer>

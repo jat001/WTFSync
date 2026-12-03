@@ -304,7 +304,7 @@ async function saveSelectedBill() {
       }"
     >
       <template #body>
-        <BiaoGeBillDetails v-if="selected" :bill="selected" />
+        <BiaoGeBillDetails v-if="selected" :bill="selected" :game-dir="gameDir" />
       </template>
       <template v-if="selected?.kind === 'current'" #footer>
         <UButton

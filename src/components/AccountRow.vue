@@ -7,6 +7,7 @@ import { failureLabels } from '../lib/sync-text'
 import { formatTime } from '../lib/time'
 import { wowClasses } from '../lib/wow-classes'
 import { shortRealmName } from '../lib/wow-realms'
+import WowPlayerName from './WowPlayerName.vue'
 
 const { account, selected, synced } = defineProps<{
   account: AccountInfo
@@ -42,10 +43,6 @@ const realms = computed(() => {
     characters: [...characters].sort((a, b) => (b.level ?? 0) - (a.level ?? 0)),
   }))
 })
-
-function classDot(character: Character): string {
-  return wowClasses[character.classFile ?? '']?.dot ?? 'bg-muted'
-}
 
 function characterTitle(character: Character): string {
   const className = wowClasses[character.classFile ?? '']?.name ?? character.classFile ?? '未知职业'
@@ -103,11 +100,7 @@ function characterTitle(character: Character): string {
             size="sm"
             :title="characterTitle(character)"
           >
-            <span
-              class="size-2 shrink-0 rounded-full ring-1 ring-default"
-              :class="classDot(character)"
-            />
-            <span>{{ character.name }}</span>
+            <WowPlayerName :name="character.name" :class-file="character.classFile" />
             <span v-if="character.level !== undefined" class="tabular-nums text-dimmed">{{
               character.level
             }}</span>
