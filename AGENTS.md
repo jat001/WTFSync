@@ -6,7 +6,7 @@
 
 - 先用 `git status --short` 和 `git diff` 确认已有改动，保留用户正在进行的工作。
 - 优先查阅仓库中的源代码、测试和配置。遇到缺少说明的逻辑，完整阅读实现并跟踪调用链，再判断行为。本地资料不足或需要确认上游现状时，查阅官方文档或源代码。
-- 前端使用 pnpm。Node.js 和 pnpm 的版本范围以 `package.json` 的 `engines` 为准，依赖目录和覆盖规则见 `pnpm-workspace.yaml`。在仓库根目录执行 pnpm 命令，在 `src-tauri/` 下执行 Cargo 命令。
+- 前端使用 pnpm。Node.js 和 pnpm 的版本范围以 `package.json` 的 `devEngines` 为准，依赖目录和覆盖规则见 `pnpm-workspace.yaml`。在仓库根目录执行 pnpm 命令，在 `src-tauri/` 下执行 Cargo 命令。
 
 ## 操作授权
 
