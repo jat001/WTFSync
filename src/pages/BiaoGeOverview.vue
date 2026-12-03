@@ -21,6 +21,7 @@ import {
   BGNEXT_SAVE_FILE,
   biaoge,
   loadBiaoGeOverview,
+  loadBiaoGeRaidCatalog,
   type BiaoGeSaveFile,
 } from '../profiles/biaoge'
 import { BiaoGeSaveChangedError, deleteBiaoGeCharacter } from '../profiles/biaoge/delete-character'
@@ -113,11 +114,15 @@ watch(
       snapshot.value = undefined
       return
     }
+    const catalog = await loadBiaoGeRaidCatalog(tauriFs, dir, file)
+    if (cancelled) return
     const results = await Promise.all(
       found.map(async ({ id, failure }) => {
         if (failure) return { failure }
         try {
-          return { overview: { id, ...(await loadBiaoGeOverview(tauriFs, dir, id, file)) } }
+          return {
+            overview: { id, ...(await loadBiaoGeOverview(tauriFs, dir, id, file, catalog)) },
+          }
         } catch (error) {
           return { failure: toAccountFailure(id, error) }
         }

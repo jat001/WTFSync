@@ -18,6 +18,7 @@ import { parseTocFiles } from '../../core/toc'
 import { readBGNextOverview } from './bgnext-overview'
 import { readBills } from './bills'
 import { readCharacterSummaries, readOverview } from './overview'
+import { loadRaidCatalog, type RaidCatalog } from './raid-catalog'
 
 /**
  * BGLite stores account data in the `BiaoGe` SavedVariables table. Its
@@ -85,20 +86,26 @@ export function bgNextSaveSource(gameDir: string) {
   }
 }
 
+export function loadBiaoGeRaidCatalog(fs: FileSystem, gameDir: string, file: BiaoGeSaveFile) {
+  return loadRaidCatalog(fs, gameDir, file === BGNEXT_SAVE_FILE ? 'BGNext' : 'BGLite')
+}
+
 export async function loadBiaoGeOverview(
   fs: FileSystem,
   gameDir: string,
   id: string,
   name: BiaoGeSaveFile = BGLITE_SAVE_FILE,
+  catalog?: RaidCatalog,
 ) {
   const { root, modifiedAt } = readBiaoGeSave(
     await loadAccountSourceWithRetry(fs, gameDir, { sourceFiles: [name] }, id),
     name,
   )
+  const raids = catalog ?? (await loadBiaoGeRaidCatalog(fs, gameDir, name))
   const characters =
     name === BGNEXT_SAVE_FILE
-      ? readBGNextOverview(root, id, basename(gameDir))
-      : readOverview(root, id)
+      ? readBGNextOverview(root, id, basename(gameDir), raids)
+      : readOverview(root, id, raids.instances)
   return { modifiedAt, characters }
 }
 
@@ -107,12 +114,14 @@ export async function loadBiaoGeBills(
   gameDir: string,
   id: string,
   name: BiaoGeSaveFile = BGLITE_SAVE_FILE,
+  catalog?: RaidCatalog,
 ) {
   const { root } = readBiaoGeSave(
     await loadAccountSourceWithRetry(fs, gameDir, { sourceFiles: [name] }, id),
     name,
   )
-  return readBills(root, id, basename(gameDir), name === BGNEXT_SAVE_FILE ? 'BGNext' : undefined)
+  const raids = catalog ?? (await loadBiaoGeRaidCatalog(fs, gameDir, name))
+  return readBills(root, id, raids.bills, name === BGNEXT_SAVE_FILE ? 'BGNext' : undefined)
 }
 
 /**

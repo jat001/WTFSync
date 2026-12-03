@@ -18,7 +18,11 @@ function observed(account: string, amount?: number, clear?: number, bossTime?: n
     },
     ${clear === undefined ? '' : `clearBiaoGeMoney = { ULDtitan = { time = ${clear} } },`}
   }`)
-  return readBills(asTable(saved.globals.get('BiaoGe'))!, account, '_classic_titan_')
+  return readBills(
+    asTable(saved.globals.get('BiaoGe'))!,
+    account,
+    new Map([['ULDtitan', { name: '奥杜尔', lastIncome: 16 }]]),
+  )
 }
 
 describe('local raid bill history', () => {

@@ -160,6 +160,7 @@ export function readCharacterSummaries(root: LuaTable): CharacterSummary[] {
 function readRaids(
   instances: LuaNode | undefined,
   worldBosses: LuaNode | undefined,
+  names?: ReadonlyMap<number, string>,
 ): RaidLock[] | undefined {
   if (!asTable(instances) && !asTable(worldBosses)) return undefined
   const raids: RaidLock[] = []
@@ -176,8 +177,9 @@ function readRaids(
     raids.push({
       key: `raid:${index}`,
       name:
-        (isWorldBoss ? titanWorldBossNames : raidNames).get(id) ??
+        (isWorldBoss ? titanWorldBossNames.get(id) : names?.get(id)) ??
         textField(entry, 'name') ??
+        (isWorldBoss ? undefined : raidNames.get(id)) ??
         (isWorldBoss ? '其他世界首领' : '其他副本'),
       difficulty: difficultyNames.get(difficulty ?? 0),
       players: numberField(entry, 'num'),
@@ -290,7 +292,11 @@ function readProfessions(data: LuaNode | undefined): ProfessionCooldown[] {
   return professions
 }
 
-export function readOverview(root: LuaTable, account: string): OverviewCharacter[] {
+export function readOverview(
+  root: LuaTable,
+  account: string,
+  instanceNames?: ReadonlyMap<number, string>,
+): OverviewCharacter[] {
   return readCharacterSummaries(root).map((character) => {
     const data = (section: string) => characterData(root, section, character)
     const money = asTable(data('MONEY')) ?? asTable(data('Money'))
@@ -306,7 +312,7 @@ export function readOverview(root: LuaTable, account: string): OverviewCharacter
       gold: numberField(money, 'money'),
       note: note ? stripGameMarkup(note).trim() : undefined,
       restedXp: Number.isFinite(restedXp) ? restedXp : undefined,
-      raids: readRaids(raids, data('worldBossCD')),
+      raids: readRaids(raids, data('worldBossCD'), instanceNames),
       currencies: readCurrencies(money),
       equipment: readEquipment(data('equip'), bag),
       quests: readQuests(data('QuestCD')),

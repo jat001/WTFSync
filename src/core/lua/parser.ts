@@ -44,7 +44,7 @@ function toCodeUnits(bytes: Uint8Array): string {
 }
 
 /** Decode a luaparse string value (x-user-defined bytes) as UTF-8. */
-function decodeString(units: string): string {
+export function decodeLuaString(units: string): string {
   if (!/[-]/.test(units)) return units
   const bytes = new Uint8Array(units.length)
   for (let i = 0; i < units.length; i++) {
@@ -102,7 +102,7 @@ class Converter {
       case 'TableConstructorExpression':
         return this.table(node)
       case 'StringLiteral':
-        return { kind: 'string', value: decodeString(node.value), start, end }
+        return { kind: 'string', value: decodeLuaString(node.value), start, end }
       case 'NumericLiteral':
         return { kind: 'number', value: node.value, start, end }
       case 'BooleanLiteral':
@@ -179,16 +179,7 @@ class Converter {
  */
 export function parseSavedVariables(input: Uint8Array | string): LuaChunk {
   const bytes = typeof input === 'string' ? encodeUtf8(input) : input
-  let code = toCodeUnits(bytes)
-  // Blank out a UTF-8 BOM instead of dropping it to keep byte offsets.
-  if (code.startsWith('')) code = `   ${code.slice(3)}`
-
-  let ast: Chunk
-  try {
-    ast = luaparse.parse(code, OPTIONS)
-  } catch (error) {
-    throw toParseError(error, code)
-  }
+  const { ast, code } = parseLuaSource(bytes)
 
   const globals = new Converter(code).chunk(ast)
   // WoW never writes an empty file on purpose; treat it as mid-write.
@@ -196,4 +187,17 @@ export function parseSavedVariables(input: Uint8Array | string): LuaChunk {
     throw new LuaParseError('eof', bytes.length, 'no assignments')
   }
   return { bytes, globals }
+}
+
+/** Parse Lua source for static inspection. AST string values use the Lua byte encoding. */
+export function parseLuaSource(bytes: Uint8Array): { ast: Chunk; code: string } {
+  let code = toCodeUnits(bytes)
+  // Blank out a UTF-8 BOM instead of dropping it to keep byte offsets.
+  if (code.startsWith('')) code = `   ${code.slice(3)}`
+
+  try {
+    return { ast: luaparse.parse(code, OPTIONS), code }
+  } catch (error) {
+    throw toParseError(error, code)
+  }
 }

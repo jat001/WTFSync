@@ -6,7 +6,7 @@ import { pathKey } from '../core/paths'
 import { tauriFs } from '../core/tauri-fs'
 import { watchSources } from '../core/watcher'
 import { isTauri } from '../lib/tauri'
-import { biaoge, biaogeSaveFiles, loadBiaoGeBills } from '../profiles/biaoge'
+import { biaoge, biaogeSaveFiles, loadBiaoGeBills, loadBiaoGeRaidCatalog } from '../profiles/biaoge'
 import {
   archiveCurrentBill,
   billHistoriesSchema,
@@ -88,11 +88,17 @@ export function useBiaoGeBills() {
       void enqueue(async () => {
         if (gameDir.value !== dir) return
         try {
+          const sources = await Promise.all(
+            biaogeSaveFiles.map(async (file) => ({
+              file,
+              catalog: await loadBiaoGeRaidCatalog(tauriFs, dir, file),
+            })),
+          )
           const results = await Promise.all(
             ids.flatMap((id) =>
-              biaogeSaveFiles.map(async (file) => {
+              sources.map(async ({ file, catalog }) => {
                 try {
-                  return { snapshot: await loadBiaoGeBills(tauriFs, dir, id, file) }
+                  return { snapshot: await loadBiaoGeBills(tauriFs, dir, id, file, catalog) }
                 } catch (error) {
                   const failure = toAccountFailure(id, error)
                   if (failure.reason === 'missing-source') return {}

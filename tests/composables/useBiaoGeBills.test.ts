@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { effectScope } from 'vue'
 
-import { pathKey } from '../../src/core/paths'
+import { joinPath, pathKey } from '../../src/core/paths'
+import { addonDir } from '../../src/core/wow'
 import type { BillHistory } from '../../src/profiles/biaoge/bill-history'
 import { createGame, savedVariablesPath, TEST_ROOT } from '../helpers/game'
 import { MemoryFileSystem } from '../helpers/memory-fs'
@@ -36,6 +37,13 @@ vi.mock('@tauri-apps/plugin-store', () => ({
 
 it('records bills in the background with auto sync off and leaves the game save read-only', async () => {
   const game = createGame(fs)
+  fs.setFile(
+    joinPath(addonDir(game, 'BGLite'), 'Core', 'DB', 'DB.lua'),
+    `
+    local function AddDB(FB, width, height, maxt, maxb) end
+    if BG.IsTitan then AddDB("ULDtitan", width, 920, 4, 16) end
+  `,
+  )
   const path = savedVariablesPath(game, '100001#1', 'BGLite.lua')
   const key = pathKey(game)
   const current = (income: number) => `BiaoGe = { ULDtitan = { boss1 = { jine1 = ${income} } } }`

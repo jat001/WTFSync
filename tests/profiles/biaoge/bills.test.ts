@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { joinPath } from '../../../src/core/paths'
+import { addonDir } from '../../../src/core/wow'
 import { loadBiaoGeBills } from '../../../src/profiles/biaoge'
 import { savedVariablesPath } from '../../helpers/game'
 import { MemoryFileSystem } from '../../helpers/memory-fs'
@@ -7,10 +9,49 @@ import { MemoryFileSystem } from '../../helpers/memory-fs'
 const gameDir = 'C:\\Games\\World of Warcraft\\_classic_titan_'
 const account = '123456#1'
 const path = savedVariablesPath(gameDir, account, 'BGLite.lua')
+const database = joinPath(addonDir(gameDir, 'BGLite'), 'Core', 'DB')
+
+function createFileSystem() {
+  const fs = new MemoryFileSystem()
+  fs.setFile(
+    joinPath(database, 'DB.lua'),
+    `
+    do
+      local function AddDB(FB, width, height, maxt, maxb) end
+      if BG.IsTitan then
+        local settings = { { "ULDtitan", mainFrameWidth, 920, 4, 16 }, { "SWtitan", mainFrameWidth, 880, 3, 15 } }
+        for _, row in ipairs(settings) do AddDB(unpack(row)) end
+      end
+      AddDB("MC", mainFrameWidth, 810, 3, 13)
+    end
+    do
+      local function AddDB(FB, instanceID, phase) end
+      if BG.IsTitan then
+        local FB = "ULDtitan"
+        AddDB(FB, 603, "P6")
+        AddDB("SWtitan", 568, "P5")
+      end
+      AddDB("MC", 409, "P1")
+    end
+  `,
+  )
+  fs.setFile(
+    joinPath(database, 'DB_BossName.lua'),
+    `
+    do
+      local FB = "ULDtitan"
+      local boss = { { name = L["烈焰巨兽"] } }
+      Addother(boss)
+      AddDB(FB, boss)
+    end
+  `,
+  )
+  return fs
+}
 
 describe('BGLite raid bills', () => {
   it('reads current raid tables and separates fines, expenses, totals and debt', async () => {
-    const fs = new MemoryFileSystem()
+    const fs = createFileSystem()
     const original = `BiaoGe = {
       FB = "ULDtitan",
       options = { moLing = 1 },
@@ -80,7 +121,7 @@ describe('BGLite raid bills', () => {
   })
 
   it('joins archived details to their titles and respects saved summary positions and amounts', async () => {
-    const fs = new MemoryFileSystem()
+    const fs = createFileSystem()
     fs.setFile(
       path,
       `BiaoGe = {

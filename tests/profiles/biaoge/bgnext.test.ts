@@ -4,7 +4,9 @@ import { scanAccounts } from '../../../src/core/accounts'
 import { TEMP_SUFFIX } from '../../../src/core/fs'
 import { valueOf } from '../../../src/core/lua/ast'
 import { parseSavedVariables } from '../../../src/core/lua/parser'
+import { joinPath } from '../../../src/core/paths'
 import { watchSources } from '../../../src/core/watcher'
+import { addonDir } from '../../../src/core/wow'
 import {
   BGLITE_SAVE_FILE,
   BGNEXT_SAVE_FILE,
@@ -29,6 +31,7 @@ const gameDir = 'C:\\Games\\World of Warcraft\\_forever_'
 const account = '123456#1'
 const bgNextPath = savedVariablesPath(gameDir, account, BGNEXT_SAVE_FILE)
 const bgLitePath = savedVariablesPath(gameDir, account, BGLITE_SAVE_FILE)
+const bgNextCore = joinPath(addonDir(gameDir, 'BGNext'), 'Core', 'BGNext')
 const save = `BiaoGe = {
   realmName = { [0] = "测试服务器" },
   playerInfo = { [0] = { ["星光 微雨"] = { level = 1 } } },
@@ -57,6 +60,12 @@ const save = `BiaoGe = {
 describe('BGNext SavedVariables', () => {
   it('reads native snapshots for Forever, including realm zero and copper balances', async () => {
     const fs = new MemoryFileSystem()
+    fs.setFile(
+      joinPath(bgNextCore, 'OwnCharactersCatalog.lua'),
+      `local CATALOG = {
+      forever = { raidColumns = { raid("BDforever", 3052, "测试简称", "测试角色总览副本") } },
+    }`,
+    )
     fs.setFile(bgNextPath, save)
     const accounts = await scanAccounts(fs, gameDir, bgNextSaveSource(gameDir))
     expect(accounts).toMatchObject([
@@ -72,7 +81,7 @@ describe('BGNext SavedVariables', () => {
       itemLevel: 32.5,
       gold: 3.4567,
       equipment: [{ name: '测试武器', level: 40 }],
-      raids: [{ name: '深穴', progress: '3 / 8', resetAt: 1_900_000_000_000 }],
+      raids: [{ name: '测试角色总览副本', progress: '3 / 8', resetAt: 1_900_000_000_000 }],
       currencies: [{ count: 0 }, { count: 20 }],
       quests: [{ name: '藏宝海湾周常', unfinished: true }],
       professions: [{ name: '炼金转化', resetAt: 1_900_000_100_000 }],
@@ -82,6 +91,13 @@ describe('BGNext SavedVariables', () => {
 
   it('archives Forever bills independently of BGLite and watches both save files', async () => {
     const fs = new MemoryFileSystem()
+    const raidSource = joinPath(bgNextCore, 'ForeverRaids.lua')
+    const raids = `BG.ForeverRaids = {
+      { id = "UBRSforever", mapID = 229, name = L["测试账单副本"],
+        bosses = { L["测试首领"], L["第二"], L["第三"], L["第四"], L["第五"], L["第六"], L["第七"], L["第八"], L["第九"] },
+      },
+    }`
+    fs.setFile(raidSource, raids)
     const billSave = `BiaoGe = { UBRSforever = {
       boss1 = { zhuangbei1 = "测试装备", jine1 = "120" },
       boss11 = { zhuangbei1 = "迟到", jine1 = 30 },
@@ -94,15 +110,20 @@ describe('BGNext SavedVariables', () => {
     const lite = await loadBiaoGeBills(fs, gameDir, account)
     const bill = next.bills[0]
     expect(bill).toMatchObject({
-      name: '黑石塔上层',
+      name: '测试账单副本',
       addon: 'BGNext',
       income: 150,
       expense: 50,
       net: 100,
       wage: 10,
-      groups: [{ name: '烈焰卫士艾博希尔' }, { kind: 'fine' }, { kind: 'expense' }],
+      groups: [{ name: '测试首领' }, { kind: 'fine' }, { kind: 'expense' }],
     })
+    expect(lite.bills[0].name).toBe('UBRSforever')
+    expect(lite.bills[0].groups.every(({ kind }) => kind === 'other')).toBe(true)
     expect(lite.bills[0].id).not.toBe(bill.id)
+    fs.setFile(raidSource, raids.replace('测试账单副本', '更新后的副本'))
+    const updated = await loadBiaoGeBills(fs, gameDir, account, BGNEXT_SAVE_FILE)
+    expect(updated.bills[0].name).toBe('更新后的副本')
     const pending = recordBillSnapshots(emptyBillHistory, [next, lite], 100)
     const manual = archiveCurrentBill(pending, bill)
     const changed: string[] = []

@@ -7,7 +7,6 @@ import {
   type LuaNode,
   type LuaTable,
 } from '../../core/lua/ast'
-import { billLayout } from './bill-layout'
 import { currencyNames, difficultyNames } from './overview-names'
 import {
   numberField,
@@ -16,6 +15,7 @@ import {
   type OverviewCharacter,
   type RaidLock,
 } from './overview'
+import type { RaidCatalog } from './raid-catalog'
 
 const currencyLabels = new Map([
   ['undermineReal', '安德麦雷亚尔'],
@@ -65,12 +65,16 @@ function readRaid(key: string, name: string, entry: LuaNode): RaidLock {
   }
 }
 
-function readRaids(states: LuaNode | undefined, flavor: string): RaidLock[] | undefined {
+function readRaids(
+  states: LuaNode | undefined,
+  family: string,
+  catalog?: RaidCatalog,
+): RaidLock[] | undefined {
   if (!asTable(states)) return undefined
   const raids: RaidLock[] = []
   for (const [key, entry] of tableEntries(states)) {
     if (typeof key !== 'string' || entry.kind !== 'table') continue
-    const name = billLayout(key, flavor)?.name ?? key
+    const name = catalog?.roleRaids.get(family)?.get(key) ?? catalog?.bills.get(key)?.name ?? key
     const difficulties = [...tableEntries(valueOf(entry, 'difficulties'))].filter(
       ([, state]) => state.kind === 'table',
     )
@@ -152,6 +156,7 @@ export function readBGNextOverview(
   root: LuaTable,
   account: string,
   flavor: string,
+  catalog?: RaidCatalog,
 ): OverviewCharacter[] {
   const characters: OverviewCharacter[] = []
   const families = valueOf(valueOf(root, 'BGNext'), 'ownCharacters')
@@ -178,7 +183,7 @@ export function readBGNextOverview(
           itemLevel: numberField(entry, 'itemLevel'),
           gold: copper === undefined ? undefined : copper / 10_000,
           restedXp: numberField(entry, 'restXpPercent'),
-          raids: readRaids(valueOf(entry, 'raidStates'), flavor),
+          raids: readRaids(valueOf(entry, 'raidStates'), family, catalog),
           currencies: readCurrencies(valueOf(entry, 'currencies')),
           equipment: readEquipment(valueOf(entry, 'equipment')),
           quests: readActivities(valueOf(entry, 'activityStates')),

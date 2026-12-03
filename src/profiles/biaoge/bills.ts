@@ -9,7 +9,7 @@ import {
   type LuaNode,
   type LuaTable,
 } from '../../core/lua/ast'
-import { billLayout } from './bill-layout'
+import type { BillLayout } from './raid-catalog'
 
 const billLineSchema = z.object({
   slot: z.number(),
@@ -137,11 +137,10 @@ function readBill(
   data: LuaTable,
   raid: string,
   identity: Pick<RaidBill, 'id' | 'account' | 'addon' | 'kind' | 'title'>,
-  flavor: string,
+  layout: BillLayout | undefined,
   truncateWages: boolean,
   archiveKey?: string,
 ): RaidBill | undefined {
-  const layout = billLayout(raid, flavor)
   const indexedGroups: { index: number; table: LuaTable }[] = []
   for (const [key, value] of tableEntries(data)) {
     const match = typeof key === 'string' ? /^boss([1-9]\d*)$/.exec(key) : null
@@ -213,7 +212,7 @@ function readBill(
   return {
     ...identity,
     raid,
-    name: layout?.name ?? '其他副本',
+    name: layout?.name ?? raid,
     realm: displayText(valueOf(roster, 'realm')) || undefined,
     at:
       epochTime(numeric(valueOf(roster, 'time'))) ??
@@ -234,7 +233,7 @@ function readBill(
 export function readBills(
   root: LuaTable,
   account: string,
-  flavor: string,
+  layouts: ReadonlyMap<string, BillLayout>,
   addon?: RaidBill['addon'],
 ): BillSnapshot {
   const bills: RaidBill[] = []
@@ -243,7 +242,16 @@ export function readBills(
   const truncateWages = numeric(valueOf(valueOf(root, 'options'), 'moLing')) === 1
   for (const [raid, data] of tableEntries(root)) {
     if (typeof raid !== 'string' || data.kind !== 'table') continue
-    if (raid !== activeRaid && !billLayout(raid, flavor) && !asTable(valueOf(data, 'tradeTbl')))
+    const layout = layouts.get(raid)
+    if (
+      raid !== activeRaid &&
+      !layout &&
+      !asTable(valueOf(data, 'tradeTbl')) &&
+      !data.fields.some(
+        ({ key, value }) =>
+          key.kind === 'string' && /^boss[1-9]\d*$/.test(key.value) && value.kind === 'table',
+      )
+    )
       continue
     const bill = readBill(
       data,
@@ -253,7 +261,7 @@ export function readBills(
         id: currentBillId(account, raid, addon),
         kind: 'current',
       },
-      flavor,
+      layout,
       truncateWages,
     )
     if (bill) bills.push(bill)
@@ -281,7 +289,7 @@ export function readBills(
           kind: 'history',
           title: titles.get(archiveKey),
         },
-        flavor,
+        layouts.get(raid),
         truncateWages,
         archiveKey,
       )
