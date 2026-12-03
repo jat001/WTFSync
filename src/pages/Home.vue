@@ -14,6 +14,7 @@ import { isTauri } from '../lib/tauri'
 import { formatTime } from '../lib/time'
 import { gameVersionItems } from '../lib/wow-flavors'
 import { defaultProfile, findProfile } from '../profiles'
+import { bgnext } from '../profiles/bgnext'
 
 const toast = useToast()
 const { settings } = useSettings()
@@ -24,7 +25,6 @@ const {
   gameDir,
   flavors,
   statuses,
-  bgNextAccounts,
   scanning,
   scanError,
   running,
@@ -40,25 +40,30 @@ const {
   outputDir,
 } = useSync()
 
-// Profiles become tabs once there is more than one.
-const profile = shallowRef<AddonProfile>(defaultProfile)
-const profileTabs = computed(() => profiles.map((p) => ({ label: p.name, value: p.id })))
+const preferredProfile = shallowRef(defaultProfile.id)
+const availableProfiles = computed(() => {
+  const installed = profiles.filter(({ id }) => statuses.value[id]?.requiredAddonInstalled)
+  return installed.length ? installed : profiles
+})
+const profile = computed<AddonProfile>(
+  () =>
+    availableProfiles.value.find(({ id }) => id === preferredProfile.value) ??
+    availableProfiles.value[0] ??
+    defaultProfile,
+)
+const profileTabs = computed(() =>
+  availableProfiles.value.map(({ name, id }) => ({ label: name, value: id })),
+)
 const profileId = computed({
   get: () => profile.value.id,
   set: (id: string) => {
-    profile.value = findProfile(id) ?? defaultProfile
+    preferredProfile.value = findProfile(id)?.id ?? defaultProfile.id
   },
 })
 
 const flavorItems = computed(() => gameVersionItems(flavors.value))
 
 const status = computed(() => statuses.value[profile.value.id])
-const bgNextOnly = computed(
-  () =>
-    status.value &&
-    !status.value.requiredAddonInstalled &&
-    bgNextAccounts.value.some(({ failure }) => !failure),
-)
 const selected = computed(() => new Set(selectedAccounts(profile.value)))
 const synced = computed(() => new Set(status.value?.syncedAccounts ?? []))
 
@@ -127,6 +132,7 @@ const timeline = computed(() =>
 )
 
 async function onSync() {
+  const firstBgNextSync = profile.value.id === bgnext.id && !status.value?.outputExists
   const outcomes = await sync('manual', profile.value)
   const outcome = outcomes[0]
   if (!outcome) {
@@ -163,7 +169,9 @@ async function onSync() {
   } else {
     toast.add({
       title: '同步完成',
-      description: `${summarizeReport(outcome.report)}。请在游戏中输入 /reload 生效`,
+      description: firstBgNextSync
+        ? `${summarizeReport(outcome.report)}。请重启游戏并启用 BGNextAccounts。`
+        : `${summarizeReport(outcome.report)}。请在游戏中输入 /reload 生效`,
       icon: 'i-lucide-circle-check',
       color: 'success',
     })
@@ -197,7 +205,6 @@ async function openOutputDir() {
       <div v-if="gameDir" class="flex shrink-0 items-center gap-2">
         <AppSelect v-model="settings.flavor" :items="flavorItems" aria-label="游戏版本" />
         <UButton
-          v-if="!bgNextOnly"
           icon="i-lucide-refresh-cw"
           label="立即同步"
           size="sm"
@@ -225,18 +232,9 @@ async function openOutputDir() {
       />
     </UCard>
 
-    <UAlert
-      v-else-if="bgNextOnly"
-      color="info"
-      variant="subtle"
-      icon="i-lucide-file-search"
-      title="已检测到 BGNext 存档"
-      description="可在角色总览和金团账单中查看各账号的数据。游戏内跨账号同步需要 BGLite 及其角色总览扩展。"
-    />
-
     <template v-else>
       <UTabs
-        v-if="profiles.length > 1"
+        v-if="profileTabs.length > 1"
         v-model="profileId"
         :items="profileTabs"
         :content="false"

@@ -21,6 +21,7 @@ import { allowFsDirectories } from '../lib/fs'
 import { describeSyncError } from '../lib/sync-text'
 import { isTauri } from '../lib/tauri'
 import { profiles } from '../profiles'
+import { bgnext } from '../profiles/bgnext'
 import { bgNextSaveSource } from '../profiles/biaoge'
 import { accountSelectionKey, settingsReady, useSettings } from './useSettings'
 
@@ -63,7 +64,6 @@ const flavors = ref<Flavor[]>([])
 const scan = ref<{
   gameDir: string
   statuses: Record<string, ProfileStatus>
-  bgNextAccounts: AccountInfo[]
 }>()
 const scanning = ref(false)
 const scanError = ref<string | null>(null)
@@ -77,9 +77,7 @@ const gameDir = computed(() =>
 )
 
 const statuses = computed(() => (scan.value?.gameDir === gameDir.value ? scan.value.statuses : {}))
-const bgNextAccounts = computed(() =>
-  scan.value?.gameDir === gameDir.value ? scan.value.bgNextAccounts : [],
-)
+const bgNextAccounts = computed(() => statuses.value[bgnext.id]?.accounts ?? [])
 
 function selectionKey(profile: AddonProfile): string {
   return accountSelectionKey(gameDir.value, profile.id)
@@ -185,7 +183,7 @@ async function sync(trigger: SyncTrigger, only?: AddonProfile): Promise<SyncOutc
 
 async function loadStatus(dir: string, profile: AddonProfile): Promise<ProfileStatus> {
   const [accounts, requiredAddonInstalled, existing] = await Promise.all([
-    scanAccounts(fs, dir, profile),
+    scanAccounts(fs, dir, profile.id === bgnext.id ? bgNextSaveSource(dir) : profile),
     isDirectory(fs, addonDir(dir, profile.requiredAddon)),
     readExistingOutput(fs, dir, profile),
   ])
@@ -218,18 +216,15 @@ async function refresh(): Promise<void> {
   try {
     const dir = gameDir.value
     const nextFlavors = settings.wowRoot ? await listFlavors(fs, settings.wowRoot) : []
-    const [entries, accounts] = await Promise.all([
-      dir
-        ? Promise.all(
-            profiles.map(async (profile) => [profile.id, await loadStatus(dir, profile)] as const),
-          )
-        : [],
-      dir ? scanAccounts(fs, dir, bgNextSaveSource(dir)) : [],
-    ])
+    const entries = dir
+      ? await Promise.all(
+          profiles.map(async (profile) => [profile.id, await loadStatus(dir, profile)] as const),
+        )
+      : []
     const next = Object.fromEntries(entries)
     if (token !== refreshToken || dir !== gameDir.value) return
     flavors.value = nextFlavors
-    scan.value = { gameDir: dir, statuses: next, bgNextAccounts: accounts }
+    scan.value = { gameDir: dir, statuses: next }
     scanError.value = null
     for (const profile of profiles) {
       const status = next[profile.id]

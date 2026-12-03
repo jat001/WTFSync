@@ -1,6 +1,6 @@
 import loaderTemplate from '../../../addons/BiaoGeAccounts/BiaoGeAccounts.lua?raw'
 import tocTemplate from '../../../addons/BiaoGeAccounts/BiaoGeAccounts.toc?raw'
-import { isValidAccountName, loadAccountSourceWithRetry } from '../../core/accounts'
+import { loadAccountSourceWithRetry } from '../../core/accounts'
 import type { FileSystem } from '../../core/fs'
 import { asTable, fieldOf, sourceText, type LuaChunk, type LuaTable } from '../../core/lua/ast'
 import { quoteLuaString } from '../../core/lua/string'
@@ -10,12 +10,9 @@ import {
   type AccountSource,
   type AddonProfile,
   type Character,
-  type ExistingOutput,
 } from '../../core/profile'
-import { fillTemplate } from '../../core/template'
-import { toCrlf } from '../../core/text'
-import { parseTocFiles } from '../../core/toc'
 import { foreverCharacterKey } from '../../lib/wow-realms'
+import { createAccountAddon } from '../account-addon'
 import { loadForeverRulesets } from '../syndicator/rulesets'
 import { readBGNextOverview } from './bgnext-overview'
 import { readBills } from './bills'
@@ -34,10 +31,8 @@ export const biaogeSaveFiles = [BGLITE_SAVE_FILE, BGNEXT_SAVE_FILE] as const
 export type BiaoGeSaveFile = (typeof biaogeSaveFiles)[number]
 
 const GLOBAL_NAME = 'BiaoGe'
-const LOADER_FILE = 'BiaoGeAccounts.lua'
-const TOC_FILE = 'BiaoGeAccounts.toc'
-const ACCOUNT_FILE_EXT = '.lua'
 const CRLF = '\r\n'
+const output = createAccountAddon('BiaoGeAccounts', loaderTemplate, tocTemplate)
 
 /** Field the loader adds itself; it is injected, not copied. */
 const ACCOUNT_NAME_KEY = 'accountName'
@@ -56,18 +51,6 @@ export function parseLoaderKeys(loader: string): string[] {
 export const EXPORT_KEYS: readonly string[] = parseLoaderKeys(loaderTemplate).filter(
   (key) => key !== ACCOUNT_NAME_KEY,
 )
-
-function accountFile(id: string): string {
-  return id + ACCOUNT_FILE_EXT
-}
-
-/** Account ids whose files are listed in a BiaoGeAccounts toc. */
-function listedAccounts(toc: string): string[] {
-  return parseTocFiles(toc)
-    .filter((name) => name !== LOADER_FILE && name.endsWith(ACCOUNT_FILE_EXT))
-    .map((name) => name.slice(0, -ACCOUNT_FILE_EXT.length))
-    .filter(isValidAccountName)
-}
 
 export function readBiaoGeSave(source: AccountSource, name: BiaoGeSaveFile = BGLITE_SAVE_FILE) {
   const file = source.files.get(name)
@@ -164,22 +147,11 @@ export function renderAccountFile(account: string, chunk: LuaChunk, root: LuaTab
  * The template toc up to its loader line, followed by the account files,
  * with `{{INTERFACE}}` set to the installed client's interface version.
  */
-export function renderToc(accountFiles: readonly string[], interfaceVersion: number): string {
-  const toc = fillTemplate(tocTemplate, { INTERFACE: String(interfaceVersion) })
-  const lines = toc.split(/\r\n|\r|\n/)
-  const loaderLine = lines.findIndex((line) => line.trim() === LOADER_FILE)
-  if (loaderLine < 0) throw new Error('toc template does not list the loader')
-  return [...lines.slice(0, loaderLine + 1), '', ...accountFiles].join(CRLF)
-}
+export const renderToc = output.renderToc
 
 function summarize(source: AccountSource): Character[] {
   const { root } = readBiaoGeSave(source)
   return readCharacterSummaries(root).map(({ realmId: _realmId, ...character }) => character)
-}
-
-function syncedAccounts(existing: ExistingOutput): string[] {
-  const toc = existing.files.get(TOC_FILE)
-  return toc === undefined ? [] : listedAccounts(toc)
 }
 
 export const biaoge: AddonProfile<string> = {
@@ -197,28 +169,6 @@ export const biaoge: AddonProfile<string> = {
     return renderAccountFile(source.id, chunk, root)
   },
 
-  render({ accounts, failed, existing, client }) {
-    const files = accounts.map(({ id, data }) => ({
-      name: accountFile(id),
-      text: data,
-    }))
-    // An account that failed this time keeps its previous file and entry.
-    const kept = failed.filter((id) => existing.files.has(accountFile(id)))
-    const listed = [...accounts.map(({ id }) => id), ...kept].sort()
-    files.push(
-      { name: LOADER_FILE, text: toCrlf(loaderTemplate) },
-      {
-        name: TOC_FILE,
-        text: renderToc(listed.map(accountFile), client.interfaceVersion),
-      },
-    )
-
-    // Only files the previous toc listed are ours to delete.
-    const remove = syncedAccounts(existing)
-      .filter((id) => !listed.includes(id))
-      .map(accountFile)
-    return { files, remove }
-  },
-
-  syncedAccounts,
+  render: output.render,
+  syncedAccounts: output.syncedAccounts,
 }

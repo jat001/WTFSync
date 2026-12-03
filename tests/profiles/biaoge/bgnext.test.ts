@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { scanAccounts } from '../../../src/core/accounts'
+import { outputDirOf, runSync } from '../../../src/core/engine'
 import { TEMP_SUFFIX } from '../../../src/core/fs'
 import { valueOf } from '../../../src/core/lua/ast'
 import { parseSavedVariables } from '../../../src/core/lua/parser'
@@ -8,6 +9,7 @@ import { joinPath } from '../../../src/core/paths'
 import { watchSources } from '../../../src/core/watcher'
 import { addonDir } from '../../../src/core/wow'
 import { itemLinkFields } from '../../../src/lib/wow-item-link'
+import { bgnext } from '../../../src/profiles/bgnext'
 import {
   BGLITE_SAVE_FILE,
   BGNEXT_SAVE_FILE,
@@ -25,7 +27,7 @@ import {
   BiaoGeSaveChangedError,
   deleteBiaoGeCharacter,
 } from '../../../src/profiles/biaoge/delete-character'
-import { savedVariablesPath } from '../../helpers/game'
+import { createGame, savedVariablesPath } from '../../helpers/game'
 import { MemoryFileSystem } from '../../helpers/memory-fs'
 
 const gameDir = 'C:\\Games\\World of Warcraft\\_forever_'
@@ -59,6 +61,46 @@ const save = `BiaoGe = {
 }`
 
 describe('BGNext SavedVariables', () => {
+  it('generates a separate BGNext addon and keeps the previous export when an account fails', async () => {
+    const fs = new MemoryFileSystem()
+    const game = createGame(fs, { flavor: '_forever_', product: 'wowf', version: '1.60.1.70399' })
+    const nativeAddon = joinPath(addonDir(game, 'BGNext'), 'BGNext.toc')
+    const first = savedVariablesPath(game, account, BGNEXT_SAVE_FILE)
+    const secondAccount = '123456#2'
+    const second = savedVariablesPath(game, secondAccount, BGNEXT_SAVE_FILE)
+    fs.setFile(nativeAddon, '## SavedVariables: BiaoGe')
+    fs.setFile(first, save)
+    fs.setFile(second, 'BiaoGe = { BGNext = { ownCharacters = {} } }')
+
+    const dir = outputDirOf(game, bgnext)
+    const output = (name: string) => joinPath(dir, name)
+    const task = { gameDir: game, profile: bgnext, accounts: [account, secondAccount] }
+    const firstRun = await runSync(fs, task, 'manual')
+    expect(firstRun.synced).toEqual([account, secondAccount])
+    expect(fs.getText(output('BGNextAccounts.toc'))).toContain('## RequiredDeps: BGNext')
+    expect(fs.getText(output('BGNextAccounts.toc'))).toContain('## Interface: 16001')
+    expect(fs.getText(output('BGNextAccounts.toc'))).not.toContain('SavedVariables')
+    expect(fs.getText(output(`${account}.lua`))).toContain('id = "123456#1", families = {')
+    expect(fs.getText(output(`${account}.lua`))).toContain('money = 34567')
+    expect(fs.getText(output(`${account}.lua`))).not.toContain('roleOverviewCharacterOrder')
+    const previous = fs.getText(output(`${secondAccount}.lua`))
+
+    fs.setFile(second, 'BiaoGe = { BGNext = {')
+    fs.setFile(output('unrelated.lua'), '-- keep')
+    const retry = { retries: 0 }
+    const partial = await runSync(fs, task, 'watch', { retry })
+    expect(partial.failed).toMatchObject([{ id: secondAccount, reason: 'incomplete-source' }])
+    expect(fs.getText(output(`${secondAccount}.lua`))).toBe(previous)
+    expect(fs.getText(output('BGNextAccounts.toc'))).toContain(`${secondAccount}.lua`)
+
+    const removed = await runSync(fs, { ...task, accounts: [account] }, 'manual')
+    expect(removed.removed).toEqual([`${secondAccount}.lua`])
+    expect(fs.getText(output('unrelated.lua'))).toBe('-- keep')
+    expect(fs.getText(first)).toBe(save)
+    expect(fs.getText(second)).toBe('BiaoGe = { BGNext = {')
+    expect(fs.getText(nativeAddon)).toBe('## SavedVariables: BiaoGe')
+  })
+
   it('reads native snapshots for Forever, including realm zero and copper balances', async () => {
     const fs = new MemoryFileSystem()
     fs.setFile(

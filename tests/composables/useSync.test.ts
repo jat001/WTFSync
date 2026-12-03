@@ -73,3 +73,38 @@ it('migrates legacy choices and keeps selections separate for installations of t
     expect(state.selectedAccounts(defaultProfile)).toEqual([sampleAccounts[0]])
   })
 })
+
+it('offers BGNext account sync in a game directory with BGNext alone', async () => {
+  const game = createGame(fs, {
+    root: 'C:\\Forever',
+    flavor: '_forever_',
+    product: 'wowf',
+    version: '1.60.1.70399',
+  })
+  const id = '300000001#1'
+  fs.setFile(joinPath(game, 'Interface', 'AddOns', 'BGNext', 'BGNext.toc'), '')
+  fs.setFile(
+    savedVariablesPath(game, id, 'BGNext.lua'),
+    `BiaoGe = { BGNext = {
+    ownCharacters = { forever = { [0] = {
+      ["星光 微雨"] = { realmId = 0, player = "星光 微雨", level = 35 },
+    } } },
+  } }`,
+  )
+
+  const { useSync } = await import('../../src/composables/useSync')
+  const { bgnext } = await import('../../src/profiles/bgnext')
+  const state = useSync()
+  await state.chooseGameDirectory(game)
+  await vi.waitFor(() => {
+    expect(state.statuses.value[bgnext.id]?.requiredAddonInstalled).toBe(true)
+    expect(state.bgNextAccounts.value).toMatchObject([
+      { id, failure: null, characters: [{ name: '星光 微雨' }] },
+    ])
+  })
+  state.toggleAccount(bgnext, id, true)
+  expect(state.canSyncProfile(bgnext)).toBe(true)
+  const [outcome] = await state.sync('manual', bgnext)
+  expect(outcome?.report?.synced).toEqual([id])
+  expect(fs.getText(joinPath(state.outputDir(bgnext), 'BGNextAccounts.toc'))).toContain(`${id}.lua`)
+})

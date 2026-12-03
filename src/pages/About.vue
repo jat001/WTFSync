@@ -12,7 +12,7 @@ import { profiles } from '../profiles'
 const toast = useToast()
 const version = pkg.version
 const privacyOpen = ref(false)
-const supportedAddons = [...profiles.map((profile) => profile.name), 'BGNext 金团表格'].join('、')
+const supportedAddons = profiles.map((profile) => profile.name).join('、')
 
 const infoRows = [
   { label: '界面引擎', value: 'Tauri 2 · Vue 3' },

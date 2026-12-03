@@ -540,9 +540,7 @@ async function confirmDelete() {
           <template #body>
             <p class="text-sm text-muted">
               请先退出游戏，避免游戏把记录写回。删除前会自动备份原存档。
-              <template v-if="saveFile === BGLITE_SAVE_FILE"
-                >已生成的同步模块会在下次同步时更新。</template
-              >
+              已生成的同步模块会在下次同步时更新。
             </p>
           </template>
           <template #footer>

@@ -1,8 +1,9 @@
 import type { AddonProfile } from '../core/profile'
 import { biaoge } from './biaoge'
+import { bgnext } from './bgnext'
 
 /** Every supported addon, in display order. Register new profiles here. */
-export const profiles: readonly AddonProfile[] = [biaoge]
+export const profiles: readonly AddonProfile[] = [biaoge, bgnext]
 
 /** Profile shown first in the UI. */
 export const defaultProfile: AddonProfile = biaoge
