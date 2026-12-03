@@ -35,8 +35,8 @@ Windows Tauri 命令 `inventory_catalog` 校验游戏目录的文件系统授权
 | ------------------- | --------------------------------------------------------------- |
 | CASC                | 固定版本的 CascLib Git 子模块，通过 CMake 编译 DLL              |
 | DB2 表定义与文件 ID | 将用到的 WoWDBDefs 定义与清单嵌入辅助程序，未知布局按需更新定义 |
-| DB2 与热修解析      | WoWSims Forever `v1.0.3` 的 `db2tool` Go 模块                   |
-| BLP 解码            | Rust `wow-blp` `0.7.0`                                          |
+| DB2 与热修解析      | WoWSims Forever `v1.0.23` 的 `db2tool` Go 包                    |
+| BLP 解码            | Rust `wow-blp` `0.8.0`                                          |
 
 本项目维护读取流程和请求协议，上游解析器通过固定的子模块或模块版本接入。Go 辅助程序直接读取所需的 DB2 记录。MSIX 同时打包辅助程序、CascLib DLL 和许可证。 [上游来源与许可证](../tools/clientdata/THIRD-PARTY.md) · [Windows 打包说明](../packaging/windows/README.md)
 

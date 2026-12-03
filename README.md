@@ -35,7 +35,7 @@ Windows x64 安装包面向 Windows 10 2004（内部版本 19041）及以上版�
 
 ## 从源码运行
 
-在 Windows 上准备 Node.js 26.x、pnpm 12.x、稳定版 Rust（MSVC 工具链）、Go 1.27 或更新版本、带 CMake 的 Visual Studio C++ 生成工具、Windows SDK 和 WebView2。在仓库根目录执行以下命令。首次从源码启动桌面应用时，需要先从项目图标生成 Tauri 图标资源。
+在 Windows 上准备 Node.js 26.x、pnpm 12.x、稳定版 Rust（MSVC 工具链）、Go 1.27.4 或更新版本、带 CMake 的 Visual Studio C++ 生成工具、Windows SDK 和 WebView2。在仓库根目录执行以下命令。首次从源码启动桌面应用时，需要先从项目图标生成 Tauri 图标资源。
 
 ```powershell
 git submodule update --init

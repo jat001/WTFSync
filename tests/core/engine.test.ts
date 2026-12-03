@@ -117,7 +117,15 @@ describe('runSync', () => {
       fs,
       { gameDir: GAME, profile: echo, accounts: ['1#1', '2#1', '3#1', '4#1', '5#1', 'bad name'] },
       'watch',
-      { retry: { retries: 2, sleep: async () => void waits++ }, write: noWait },
+      {
+        retry: {
+          retries: 2,
+          sleep: async () => {
+            waits++
+          },
+        },
+        write: noWait,
+      },
     )
     expect(report.synced).toEqual(['1#1'])
     expect(report.failed.map((f) => [f.id, f.reason])).toEqual([

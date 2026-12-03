@@ -1,5 +1,5 @@
 module wtfsync/clientdata
 
-go 1.27.0
+go 1.27.4
 
-require github.com/wowsims/forever v1.0.3
+require github.com/wowsims/forever v1.0.23
