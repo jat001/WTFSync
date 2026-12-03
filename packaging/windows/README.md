@@ -4,7 +4,7 @@
 
 ## 构建
 
-准备 [开发环境](../../README.md#从源码运行)，包括 Go、CMake 和 Git 子模块。然后在 Windows x64 上使用 PowerShell 7 运行：
+准备 [开发环境](../../README.md#从源码运行)，包括 Go、CMake 和 Git 子模块。安装 [WinApp CLI](https://learn.microsoft.com/windows/apps/dev-tools/winapp-cli)，并确认 PowerShell 7 中的 `winapp --version` 能正常运行。然后在 Windows x64 上执行：
 
 ```powershell
 pnpm pack:msix
@@ -31,7 +31,7 @@ pnpm pack:msix -PackageVersion 1.0.1.0
 可生成短期开发证书，发布者必须与清单一致：
 
 ```powershell
-pnpm exec winapp cert generate --manifest packaging/windows/Package.appxmanifest --output artifacts/signing/devcert.pfx --valid-days 7 --export-cer
+winapp cert generate --manifest packaging/windows/Package.appxmanifest --output artifacts/signing/devcert.pfx --valid-days 7 --export-cer
 pnpm pack:msix -SkipBuild -Certificate artifacts/signing/devcert.pfx
 ```
 
@@ -65,5 +65,5 @@ pnpm store:sample
 图标从现有 `public/icon.png` 生成。更新原图后可同步 MSIX 资源：
 
 ```powershell
-pnpm exec winapp manifest update-assets public/icon.png --manifest packaging/windows/Package.appxmanifest
+winapp manifest update-assets public/icon.png --manifest packaging/windows/Package.appxmanifest
 ```

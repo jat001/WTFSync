@@ -25,6 +25,10 @@ if (-not $layoutDir.StartsWith([IO.Path]::GetFullPath($outputRoot) + [IO.Path]::
 if ($Certificate) {
     $Certificate = (Resolve-Path -LiteralPath $Certificate).Path
 }
+$winapp = Get-Command winapp -CommandType Application -ErrorAction SilentlyContinue
+if (-not $winapp) {
+    throw 'WinApp CLI was not found on PATH. Install it with winget install Microsoft.winappcli --source winget.'
+}
 
 function Invoke-Checked([string]$Command, [string[]]$CommandArguments) {
     & $Command @CommandArguments
@@ -63,14 +67,14 @@ try {
 
     $suffix = if ($Certificate) { '_dev' } else { '' }
     $packagePath = Join-Path $outputDir "WTFSync_${PackageVersion}_x64${suffix}.msix"
-    $packArguments = @('exec', 'winapp', 'pack', $layoutDir, '--manifest', (Join-Path $layoutDir 'Package.appxmanifest'), '--executable', 'wtfsync.exe', '--output', $packagePath)
+    $packArguments = @('pack', $layoutDir, '--manifest', (Join-Path $layoutDir 'Package.appxmanifest'), '--executable', 'wtfsync.exe', '--output', $packagePath)
     if ($Certificate) {
         $packArguments += @('--cert', $Certificate)
         if ($env:WINAPP_CERT_PASSWORD) { $packArguments += @('--cert-password', $env:WINAPP_CERT_PASSWORD) }
     } else {
         $packArguments += '--no-sign'
     }
-    Invoke-Checked 'pnpm' $packArguments
+    Invoke-Checked $winapp.Source $packArguments
     $hash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
     [ordered]@{
         package = [IO.Path]::GetFileName($packagePath)

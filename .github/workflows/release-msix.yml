@@ -32,6 +32,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: pnpm build
       - run: pnpm test
+      - uses: microsoft/setup-WinAppCli@v0.3
       - name: Build unsigned Store package
         shell: pwsh
         env:
