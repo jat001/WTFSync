@@ -1,6 +1,24 @@
 import type { LuaChunk } from './lua/ast'
 import type { ClientInfo } from './wow'
 
+export type CharacterDataKind =
+  | 'equipment'
+  | 'raid'
+  | 'bags'
+  | 'bank'
+  | 'money'
+  | 'currency'
+  | 'tasks'
+  | 'professions'
+  | 'mail'
+  | 'auction'
+
+export function availableCharacterData(
+  flags: Partial<Record<CharacterDataKind, boolean>>,
+): CharacterDataKind[] {
+  return (Object.keys(flags) as CharacterDataKind[]).filter((key) => flags[key])
+}
+
 /** One character shown in the account list. */
 export interface Character {
   realm: string
@@ -10,6 +28,7 @@ export interface Character {
   level?: number
   faction?: string
   itemLevel?: number
+  data?: CharacterDataKind[]
 }
 
 export interface SourceFile {
@@ -45,6 +64,12 @@ export interface RenderOutput {
   remove: string[]
 }
 
+export interface SupportingAddonOutput {
+  /** Folder name within Interface/AddOns. */
+  addon: string
+  files: RenderOutput['files']
+}
+
 /**
  * Describes how one addon's data is synced across accounts.
  *
@@ -67,6 +92,8 @@ export interface AddonProfile<TPrepared = unknown> {
 
   /** Characters of one account, for the account list. */
   summarize(source: AccountSource): Character[]
+  /** Whether a readable save contains exportable data, including account-wide data. */
+  hasData?(source: AccountSource, gameDir: string): boolean
   /**
    * Extract what `render` needs from one account. Throwing marks only this
    * account as failed; the others are still synced.
@@ -74,9 +101,11 @@ export interface AddonProfile<TPrepared = unknown> {
   prepare(source: AccountSource): TPrepared
   /** Build the complete output for the selected accounts. Must be pure. */
   render(input: RenderInput<TPrepared>): RenderOutput
+  /** Optional launcher shared by the generated data addons. */
+  supportingAddon?(client: ClientInfo): SupportingAddonOutput
   /**
-   * Accounts contained in an existing output, possibly produced by another
-   * tool. Used to show sync status and to import a previous selection.
+   * Accounts contained in the existing output. Used to show sync status and
+   * to restore a selection when starting with an already generated data addon.
    */
   syncedAccounts?(existing: ExistingOutput): string[]
 }

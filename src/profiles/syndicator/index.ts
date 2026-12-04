@@ -1,9 +1,16 @@
-import loaderTemplate from '../../../addons/SyndicatorAccounts/SyndicatorAccounts.lua?raw'
-import tocTemplate from '../../../addons/SyndicatorAccounts/SyndicatorAccounts.toc?raw'
-import { asString, asTable, sourceText, tableEntries, valueOf } from '../../core/lua/ast'
+import {
+  asNumber,
+  asString,
+  asTable,
+  hasTableData,
+  sourceText,
+  tableEntries,
+  valueOf,
+} from '../../core/lua/ast'
 import { quoteLuaString } from '../../core/lua/string'
 import {
   ProfileDataError,
+  availableCharacterData,
   type AccountSource,
   type AddonProfile,
   type Character,
@@ -13,7 +20,7 @@ import { foreverRuleset, foreverRulesetLabel } from '../../lib/wow-realms'
 import { createAccountAddon } from '../account-addon'
 import { readSyndicatorCharacterIdentity, syndicator } from './inventory'
 
-const output = createAccountAddon('SyndicatorAccounts', loaderTemplate, tocTemplate)
+const output = createAccountAddon('SyndicatorAccounts')
 
 function readSave(source: AccountSource) {
   const file = source.files.get(syndicator.sourceFiles[0])
@@ -41,9 +48,31 @@ export const syndicatorSync: AddonProfile<string> = {
         name,
         realm: ruleset ? foreverRulesetLabel(ruleset) : realm || '—',
         classFile: asString(valueOf(details, 'class')),
+        data: availableCharacterData({
+          equipment: hasTableData(valueOf(entry, 'equipped')),
+          bags: hasTableData(valueOf(entry, 'bags')),
+          bank: hasTableData(valueOf(entry, 'bank')) || hasTableData(valueOf(entry, 'bankTabs')),
+          money: asNumber(valueOf(entry, 'money')) !== undefined,
+          currency: hasTableData(valueOf(entry, 'currencies')),
+          mail: hasTableData(valueOf(entry, 'mail')),
+          auction: hasTableData(valueOf(entry, 'auctions')),
+        }),
       })
     }
     return characters
+  },
+
+  hasData(source) {
+    const { root } = readSave(source)
+    const warband = valueOf(root, 'Warband')
+    const bank = asTable(valueOf(warband, 1)) ?? warband
+    return (
+      ['Characters', 'Guilds'].some((section) =>
+        [...tableEntries(valueOf(root, section)).values()].some(hasTableData),
+      ) ||
+      hasTableData(valueOf(bank, 'bank')) ||
+      (asNumber(valueOf(bank, 'money')) ?? 0) > 0
+    )
   },
 
   prepare(source) {
@@ -61,4 +90,5 @@ export const syndicatorSync: AddonProfile<string> = {
 
   render: output.render,
   syncedAccounts: output.syncedAccounts,
+  supportingAddon: output.supportingAddon,
 }

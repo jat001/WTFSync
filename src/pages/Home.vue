@@ -1,20 +1,20 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-import AccountRow from '../components/AccountRow.vue'
 import AppSelect from '../components/AppSelect.vue'
+import WorkbenchAccount from '../components/WorkbenchAccount.vue'
 import { useGameDirectoryPicker } from '../composables/useGameDirectoryPicker'
 import { useModal } from '../composables/useModal'
 import { useSettings } from '../composables/useSettings'
 import { useSync } from '../composables/useSync'
-import type { AddonProfile } from '../core/profile'
-import { basename } from '../core/paths'
+import { addonDir } from '../core/wow'
 import { openDirectory } from '../lib/open'
-import { summarizeReport, triggerLabels } from '../lib/sync-text'
+import { activityState, summarizeActivity, triggerLabels } from '../lib/sync-text'
 import { isTauri } from '../lib/tauri'
 import { formatTime } from '../lib/time'
 import { gameVersionItems } from '../lib/wow-flavors'
-import { defaultProfile, findProfile } from '../profiles'
+import { buildWorkbenchAccounts } from '../lib/workbench'
+import { launcherName } from '../profiles/account-addon'
 
 const toast = useToast()
 const { settings } = useSettings()
@@ -29,220 +29,163 @@ const {
   scanError,
   running,
   activity,
-  lastActivity,
   watchedAccounts,
   watchError,
-  canSyncProfile,
-  selectedAccounts,
-  toggleAccount,
   refresh,
   sync,
-  outputDir,
 } = useSync()
 
-const preferredProfile = shallowRef(defaultProfile.id)
-const availableProfiles = computed(() => {
-  const installed = profiles.filter(({ id }) => statuses.value[id]?.requiredAddonInstalled)
-  return installed.length ? installed : profiles
-})
-const profile = computed<AddonProfile>(
-  () =>
-    availableProfiles.value.find(({ id }) => id === preferredProfile.value) ??
-    availableProfiles.value[0] ??
-    defaultProfile,
-)
-const profileTabs = computed(() =>
-  availableProfiles.value.map(({ name, id }) => ({ label: name, value: id })),
-)
-const profileId = computed({
-  get: () => profile.value.id,
-  set: (id: string) => {
-    preferredProfile.value = findProfile(id)?.id ?? defaultProfile.id
-  },
-})
-
 const flavorItems = computed(() => gameVersionItems(flavors.value))
-
-const status = computed(() => statuses.value[profile.value.id])
-const selected = computed(() => new Set(selectedAccounts(profile.value)))
-const synced = computed(() => new Set(status.value?.syncedAccounts ?? []))
-
-/** The selection differs from what the output currently contains. */
-const outOfDate = computed(() => {
-  if (!status.value) return false
-  const a = selected.value
-  const b = synced.value
-  return a.size !== b.size || [...a].some((id) => !b.has(id))
-})
-
-const canSync = computed(
-  () => isTauri && !!gameDir.value && !running.value && canSyncProfile(profile.value),
-)
-
-const stats = computed(() => {
-  const accounts = status.value?.accounts ?? []
-  const last = lastActivity.value
-  return [
-    {
-      label: '已选账号',
-      value: `${selected.value.size} / ${accounts.length}`,
-      icon: 'i-lucide-users',
-      hint: '勾选的账号会参与同步',
-    },
-    {
-      label: '同步模块',
-      value: status.value?.outputExists ? '已生成' : '未生成',
-      icon: 'i-lucide-package',
-      hint: status.value?.outputExists
-        ? `包含 ${synced.value.size} 个账号${outOfDate.value ? '，选择已变更' : ''}`
-        : '同步后生成到插件目录',
-    },
-    {
-      label: '上次同步',
-      value: last ? formatTime(last.at) : '—',
-      icon: 'i-lucide-history',
-      hint: last ? (last.error ?? summarizeReport(last.report!)) : '本次启动后尚未同步',
-    },
-    {
-      label: '自动同步',
-      value: settings.autoSync ? '已开启' : '已关闭',
-      icon: 'i-lucide-radar',
-      hint: settings.autoSync
-        ? `监听 ${watchedAccounts.value} 个账号的存档`
-        : '存档变化后需手动同步',
-    },
-  ]
-})
-
-const timeline = computed(() =>
-  activity.value.slice(0, 8).map((entry) => {
-    const failed = entry.error !== null
-    const partial = !failed && (entry.report?.failed.length ?? 0) > 0
-    return {
-      date: formatTime(entry.at),
-      title: `${triggerLabels[entry.trigger]}${failed ? '失败' : partial ? '部分失败' : '完成'}`,
-      description: entry.error ?? summarizeReport(entry.report!),
-      icon: failed
-        ? 'i-lucide-circle-x'
-        : partial
-          ? 'i-lucide-circle-alert'
-          : 'i-lucide-circle-check',
-    }
+const sources = computed(() =>
+  profiles.flatMap((profile) => {
+    const status = statuses.value[profile.id]
+    if (!status) return []
+    const readable = status.accounts.filter(({ hasData }) => hasData)
+    if (
+      !status.requiredAddonInstalled &&
+      !readable.length &&
+      !status.outputExists &&
+      !status.accounts.some(
+        ({ failure }) =>
+          failure && failure.reason !== 'missing-source' && failure.reason !== 'invalid-name',
+      )
+    )
+      return []
+    return [
+      {
+        id: profile.id,
+        addon: profile.requiredAddon,
+        accounts: readable.length,
+        installed: status.requiredAddonInstalled,
+        synced: readable.filter(({ id }) => status.syncedAccounts.includes(id)).length,
+      },
+    ]
   }),
 )
+const hasOutput = computed(() =>
+  Object.values(statuses.value).some(({ outputExists }) => outputExists),
+)
+const accounts = computed(() =>
+  buildWorkbenchAccounts(profiles, statuses.value, settings.flavor === '_forever_'),
+)
+const characterCount = computed(() =>
+  accounts.value.reduce((total, account) => total + account.characters.length, 0),
+)
+const search = ref('')
+watch(gameDir, () => {
+  search.value = ''
+})
+const visibleAccounts = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  if (!query) return accounts.value
+  return accounts.value.flatMap((account) => {
+    if (account.id.toLowerCase().includes(query)) return [account]
+    const characters = account.characters.filter(({ name, realm, sources }) =>
+      [name, realm, ...sources.map(({ addon }) => addon)].some((value) =>
+        value.toLowerCase().includes(query),
+      ),
+    )
+    return characters.length ? [{ ...account, characters }] : []
+  })
+})
+const recent = computed(() => activity.value.slice(0, 6))
+const stateIcon = {
+  success: 'i-lucide-circle-check',
+  partial: 'i-lucide-triangle-alert',
+  failed: 'i-lucide-circle-x',
+} as const
+const stateColor = {
+  success: 'text-success',
+  partial: 'text-warning',
+  failed: 'text-error',
+} as const
 
 async function onSync() {
-  const firstSync = !status.value?.outputExists
-  const addon = basename(profile.value.outputDir)
-  const outcomes = await sync('manual', profile.value)
-  const outcome = outcomes[0]
-  if (!outcome) {
-    toast.add({
-      title: '没有可同步的内容',
-      description: '请先勾选要同步的账号',
-      icon: 'i-lucide-info',
-      color: 'warning',
-    })
+  const entry = await sync('manual')
+  if (!entry) {
+    if (!scanError.value)
+      toast.add({ title: '暂无可同步存档', icon: 'i-lucide-info', color: 'neutral' })
     return
   }
-  if (outcome.error !== null || !outcome.report) {
-    toast.add({
-      title: '同步失败',
-      description: outcome.error ?? undefined,
-      icon: 'i-lucide-circle-x',
-      color: 'error',
-    })
-  } else if (outcome.report.failed.length > 0) {
-    toast.add({
-      title: '部分账号同步失败',
-      description: summarizeReport(outcome.report),
-      icon: 'i-lucide-circle-alert',
-      color: 'warning',
-      actions: [
-        {
-          label: '查看详情',
-          color: 'neutral',
-          variant: 'outline',
-          onClick: () => openModal('sync-report'),
-        },
-      ],
-    })
-  } else {
-    toast.add({
-      title: '同步完成',
-      description: firstSync
-        ? `${summarizeReport(outcome.report)}。请重启游戏并启用 ${addon}。`
-        : `${summarizeReport(outcome.report)}。请在游戏中输入 /reload 生效`,
-      icon: 'i-lucide-circle-check',
-      color: 'success',
-    })
-  }
+  const state = activityState(entry)
+  toast.add({
+    title: state === 'failed' ? '同步失败' : state === 'partial' ? '部分同步失败' : '同步完成',
+    description: summarizeActivity(entry),
+    icon: stateIcon[state],
+    color: state === 'failed' ? 'error' : state === 'partial' ? 'warning' : 'success',
+    actions: [
+      {
+        label: '查看详情',
+        color: 'neutral',
+        variant: 'outline',
+        onClick: () => openModal('sync-report', entry.id),
+      },
+    ],
+  })
 }
 
-async function openOutputDir() {
+async function openOutput() {
   try {
-    await openDirectory(outputDir(profile.value))
+    await openDirectory(addonDir(gameDir.value, launcherName))
   } catch {
-    toast.add({
-      title: '无法打开插件目录',
-      description: '同步模块可能尚未生成',
-      icon: 'i-lucide-circle-alert',
-      color: 'error',
-    })
+    toast.add({ title: '无法打开同步模块目录', color: 'error', icon: 'i-lucide-circle-alert' })
   }
 }
 </script>
 
 <template>
-  <div class="space-y-4 p-4">
-    <!-- Toolbar -->
-    <div class="flex items-center justify-between gap-3">
+  <div class="mx-auto max-w-7xl space-y-4 p-4 sm:p-5">
+    <header class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
-        <h1 class="truncate text-base font-semibold text-highlighted">工作台</h1>
-        <p class="truncate text-[11px] text-muted select-text">
+        <h1 class="text-lg font-semibold text-highlighted">工作台</h1>
+        <p class="mt-0.5 truncate text-xs text-muted select-text" :title="gameDir">
           {{ gameDir || '尚未设置游戏目录' }}
         </p>
       </div>
-      <div v-if="gameDir" class="flex shrink-0 items-center gap-2">
+      <div v-if="gameDir" class="flex flex-wrap items-center gap-2">
         <AppSelect v-model="settings.flavor" :items="flavorItems" aria-label="游戏版本" />
+        <UTooltip text="重新读取存档">
+          <UButton
+            icon="i-lucide-rotate-cw"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            aria-label="重新读取存档"
+            :loading="scanning"
+            @click="refresh"
+          />
+        </UTooltip>
+        <UTooltip v-if="hasOutput" text="打开同步模块目录">
+          <UButton
+            icon="i-lucide-folder-open"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            aria-label="打开同步模块目录"
+            @click="openOutput"
+          />
+        </UTooltip>
         <UButton
-          icon="i-lucide-refresh-cw"
           label="立即同步"
+          icon="i-lucide-refresh-cw"
           size="sm"
           :loading="running"
-          :disabled="!canSync"
+          :disabled="!isTauri || scanning || running"
           @click="onSync"
         />
       </div>
-    </div>
+    </header>
 
-    <!-- First run -->
     <UCard v-if="!gameDir">
       <UEmpty
-        icon="i-lucide-folder-search"
         title="尚未设置游戏目录"
-        description="选择魔兽世界的安装目录（例如 World of Warcraft）或其中的游戏版本目录（例如 _classic_titan_）"
-        :actions="[
-          {
-            label: '选择目录',
-            icon: 'i-lucide-folder-open',
-            onClick: pickGameDirectory,
-          },
-        ]"
-        size="sm"
+        icon="i-lucide-folder-search"
+        description="选择魔兽世界安装目录或其中的游戏版本目录。"
+        :actions="[{ label: '选择目录', icon: 'i-lucide-folder-open', onClick: pickGameDirectory }]"
       />
     </UCard>
 
     <template v-else>
-      <UTabs
-        v-if="profileTabs.length > 1"
-        v-model="profileId"
-        :items="profileTabs"
-        :content="false"
-        size="sm"
-      />
-
-      <!-- Problems -->
       <UAlert
         v-if="scanError"
         color="error"
@@ -250,14 +193,6 @@ async function openOutputDir() {
         icon="i-lucide-circle-x"
         title="读取游戏目录失败"
         :description="scanError"
-      />
-      <UAlert
-        v-if="status && !status.requiredAddonInstalled"
-        color="warning"
-        variant="subtle"
-        icon="i-lucide-triangle-alert"
-        :title="`未安装 ${profile.requiredAddon} 插件`"
-        description="同步模块依赖该插件，安装后才能在游戏中生效"
       />
       <UAlert
         v-if="watchError"
@@ -268,103 +203,124 @@ async function openOutputDir() {
         :description="watchError"
       />
 
-      <!-- Stats -->
-      <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <UCard v-for="stat in stats" :key="stat.label" variant="soft" class="ring-0">
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-muted">{{ stat.label }}</span>
-            <UIcon :name="stat.icon" class="size-4 text-dimmed" />
-          </div>
-          <p class="mt-1.5 text-xl font-semibold tabular-nums text-highlighted">
-            {{ stat.value }}
+      <section class="space-y-2" aria-labelledby="sync-sources">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="sync-sources" class="text-sm font-semibold text-highlighted">同步来源</h2>
+          <p class="flex items-center gap-1.5 text-xs text-muted">
+            <UIcon :name="settings.autoSync ? 'i-lucide-radar' : 'i-lucide-pause'" class="size-4" />
+            {{
+              settings.autoSync
+                ? watchedAccounts
+                  ? `自动同步 · 监听 ${watchedAccounts} 个账号`
+                  : '自动同步已开启'
+                : '自动同步已关闭'
+            }}
           </p>
-          <p class="truncate text-[11px] text-dimmed" :title="stat.hint">
-            {{ stat.hint }}
-          </p>
-        </UCard>
-      </div>
-
-      <div class="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <!-- Accounts -->
-        <UCard :ui="{ body: 'p-0' }">
-          <div class="flex items-center justify-between gap-2 px-4 py-3">
-            <div class="flex items-center gap-2">
-              <h2 class="text-sm font-semibold text-highlighted">账号</h2>
-              <UBadge color="primary" variant="subtle" size="sm"> 已选 {{ selected.size }} </UBadge>
-            </div>
-            <div class="flex items-center">
-              <UTooltip text="打开插件目录">
-                <UButton
-                  icon="i-lucide-folder-open"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  aria-label="打开插件目录"
-                  :disabled="!status?.outputExists"
-                  @click="openOutputDir"
-                />
-              </UTooltip>
-              <UTooltip text="重新读取账号">
-                <UButton
-                  icon="i-lucide-rotate-cw"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  aria-label="重新读取账号"
-                  :loading="scanning"
-                  @click="refresh"
-                />
-              </UTooltip>
-            </div>
-          </div>
-          <div
-            v-if="status?.accounts.length"
-            class="divide-y divide-default border-t border-default"
+        </div>
+        <div
+          v-if="sources.length"
+          class="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2"
+        >
+          <UCard
+            v-for="source in sources"
+            :key="source.id"
+            variant="soft"
+            :ui="{ body: 'p-3 sm:p-3' }"
           >
-            <AccountRow
-              v-for="account in status.accounts"
-              :key="account.id"
-              :account="account"
-              :selected="selected.has(account.id)"
-              :synced="synced.has(account.id)"
-              @toggle="toggleAccount(profile, account.id, $event)"
-            />
-          </div>
-          <div v-else class="border-t border-default px-4 py-8">
-            <UEmpty
-              icon="i-lucide-user-x"
-              :title="scanning ? '正在读取账号…' : '没有找到账号'"
-              description="账号目录位于 WTF/Account 下，用该账号登录一次游戏后才会出现"
-              size="sm"
-            />
-          </div>
+            <p class="text-sm font-semibold text-highlighted">{{ source.addon }}</p>
+            <p class="mt-1 text-xs text-muted">
+              {{ source.accounts ? `${source.accounts} 个账号有存档` : '暂无可同步存档' }}
+            </p>
+            <p v-if="!source.installed" class="mt-1 text-xs text-warning">插件未安装</p>
+            <p v-else-if="source.synced" class="mt-1 text-xs text-success">
+              已同步 {{ source.synced }} 个账号
+            </p>
+          </UCard>
+        </div>
+        <UCard v-else-if="!scanError" variant="soft" :ui="{ body: 'p-3 sm:p-3' }">
+          <p class="text-xs text-muted">
+            {{ scanning ? '正在读取插件存档…' : '当前游戏版本暂未找到受支持的插件或存档。' }}
+          </p>
         </UCard>
+      </section>
 
-        <!-- Activity -->
-        <UCard :ui="{ body: 'p-0' }">
-          <div class="flex items-center justify-between gap-2 px-4 py-3">
-            <h2 class="text-sm font-semibold text-highlighted">最近活动</h2>
-            <UButton
-              v-if="lastActivity"
-              label="查看详情"
-              color="neutral"
-              variant="link"
-              size="xs"
-              trailing-icon="i-lucide-arrow-up-right"
-              @click="openModal('sync-report')"
-            />
-          </div>
-          <div class="px-4 pb-4">
-            <UTimeline v-if="timeline.length" :items="timeline" size="sm" color="primary" />
-            <UEmpty
-              v-else
-              icon="i-lucide-history"
-              title="暂无同步记录"
-              description="同步后会在这里显示结果"
+      <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
+        <section class="min-w-0 space-y-2" aria-labelledby="sync-characters">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-baseline gap-2">
+              <h2 id="sync-characters" class="text-sm font-semibold text-highlighted">
+                账号与角色
+              </h2>
+              <span v-if="accounts.length" class="text-xs text-muted"
+                >{{ accounts.length }} 个账号 · {{ characterCount }} 个角色</span
+              >
+            </div>
+            <UInput
+              v-if="characterCount > 1 || search"
+              v-model="search"
+              type="search"
               size="sm"
+              icon="i-lucide-search"
+              placeholder="搜索角色、账号或插件"
+              aria-label="搜索角色、账号或插件"
+              class="w-full sm:w-auto"
             />
           </div>
-        </UCard>
+          <WorkbenchAccount
+            v-for="account in visibleAccounts"
+            :key="account.id"
+            :account="account"
+          />
+          <UCard v-if="!visibleAccounts.length && !scanError">
+            <UEmpty
+              size="sm"
+              icon="i-lucide-users-round"
+              :title="
+                scanning
+                  ? '正在读取账号…'
+                  : search
+                    ? '没有匹配的角色或账号'
+                    : '暂无已读取的角色存档'
+              "
+              :description="
+                search || scanning
+                  ? undefined
+                  : '登录角色并保存插件存档后，可以在这里查看各角色的数据来源。'
+              "
+            />
+          </UCard>
+        </section>
+
+        <section class="min-w-0 space-y-2" aria-labelledby="sync-recent">
+          <h2 id="sync-recent" class="text-sm font-semibold text-highlighted">同步记录</h2>
+          <UCard :ui="{ body: 'p-0 sm:p-0' }">
+            <ul v-if="recent.length" class="divide-y divide-default">
+              <li v-for="entry in recent" :key="entry.id">
+                <button
+                  type="button"
+                  class="flex w-full items-start gap-2.5 px-3 py-3 text-left hover:bg-elevated focus-visible:outline-primary"
+                  @click="openModal('sync-report', entry.id)"
+                >
+                  <UIcon
+                    :name="stateIcon[activityState(entry)]"
+                    :class="stateColor[activityState(entry)]"
+                    class="mt-0.5 size-4 shrink-0"
+                  />
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-xs font-medium text-highlighted"
+                      >{{ triggerLabels[entry.trigger] }} · {{ formatTime(entry.at) }}</span
+                    >
+                    <span class="mt-0.5 block text-xs text-muted">{{
+                      summarizeActivity(entry)
+                    }}</span>
+                  </span>
+                  <UIcon name="i-lucide-chevron-right" class="mt-0.5 size-4 shrink-0 text-dimmed" />
+                </button>
+              </li>
+            </ul>
+            <p v-else class="px-3 py-4 text-xs text-muted">暂无同步记录</p>
+          </UCard>
+        </section>
       </div>
     </template>
   </div>

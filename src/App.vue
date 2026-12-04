@@ -9,7 +9,7 @@ import { useModal, type ModalKind } from './composables/useModal'
 import { useSettings, type ThemeMode } from './composables/useSettings'
 import { useSync } from './composables/useSync'
 import { useTheme } from './composables/useTheme'
-import { summarizeReport, triggerLabels } from './lib/sync-text'
+import { activityState, summarizeActivity, triggerLabels } from './lib/sync-text'
 import { formatTime } from './lib/time'
 import { gameVersionName } from './lib/wow-flavors'
 import About from './pages/About.vue'
@@ -41,7 +41,7 @@ const { currentModal, openModal, closeModal } = useModal()
 const lastSyncText = computed(() => {
   const last = lastActivity.value
   if (!last) return '本次启动后尚未同步'
-  return `${formatTime(last.at)} · ${last.error ? '同步失败' : summarizeReport(last.report!)}`
+  return `${formatTime(last.at)} · ${summarizeActivity(last)}`
 })
 
 const watchState = computed(() => {
@@ -80,8 +80,9 @@ const watchState = computed(() => {
 const health = computed(() => {
   const last = lastActivity.value
   if (running.value) return { color: 'primary' as const, label: '同步中' }
-  if (last?.error) return { color: 'error' as const, label: '同步失败' }
-  if (last?.report?.failed.length) {
+  const state = last && activityState(last)
+  if (state === 'failed') return { color: 'error' as const, label: '同步失败' }
+  if (state === 'partial') {
     return { color: 'warning' as const, label: '部分失败' }
   }
   return { color: 'success' as const, label: '运行正常' }
@@ -90,19 +91,19 @@ const health = computed(() => {
 // Manual syncs report through their own toast; surface background failures.
 watch(lastActivity, (entry) => {
   if (!entry || entry.trigger === 'manual') return
-  const failed = entry.report?.failed.length ?? 0
-  if (entry.error === null && failed === 0) return
+  const state = activityState(entry)
+  if (state === 'success') return
   toast.add({
-    title: `${triggerLabels[entry.trigger]}${entry.error ? '失败' : '部分失败'}`,
-    description: entry.error ?? summarizeReport(entry.report!),
+    title: `${triggerLabels[entry.trigger]}${state === 'failed' ? '失败' : '部分失败'}`,
+    description: summarizeActivity(entry),
     icon: 'i-lucide-circle-alert',
-    color: entry.error ? 'error' : 'warning',
+    color: state === 'failed' ? 'error' : 'warning',
     actions: [
       {
         label: '查看详情',
         color: 'neutral',
         variant: 'outline',
-        onClick: () => openModal('sync-report'),
+        onClick: () => openModal('sync-report', entry.id),
       },
     ],
   })

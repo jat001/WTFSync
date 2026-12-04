@@ -1,0 +1,12 @@
+## Interface: {{INTERFACE}}
+## Title: WTFSync 跨账号同步
+## Notes: 在已加载的插件中显示其他本地账号的数据，首次查看时读取快照。
+## Author: WTFSync
+## Group: WTFSyncAccounts
+## Version: 2.0.0
+
+Bootstrap.lua
+BGLite.lua
+BGNext.lua
+Syndicator.lua
+BagSync.lua

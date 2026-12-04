@@ -8,13 +8,16 @@ export type ModalKind = 'sync-report'
 
 // Module-level singleton: every useModal() call shares the same state.
 const currentModal = ref<ModalKind | null>(null)
+const reportId = ref<number>()
 
 export function useModal() {
-  function openModal(kind: ModalKind) {
+  function openModal(kind: ModalKind, id?: number) {
+    reportId.value = id
     currentModal.value = kind
   }
   function closeModal() {
     currentModal.value = null
+    reportId.value = undefined
   }
-  return { currentModal, openModal, closeModal }
+  return { currentModal, reportId, openModal, closeModal }
 }

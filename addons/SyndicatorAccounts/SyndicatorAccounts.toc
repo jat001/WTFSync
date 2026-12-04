@@ -1,8 +1,0 @@
-## Interface: {{INTERFACE}}
-## Title: <SyndicatorAccounts> |cff00BFFF同步模块|r
-## Notes: 由 WTFSync 生成，为 Syndicator 的物品提示补充其他本地账号的库存。使用 /synaccounts 搜索。
-## Author: WTFSync
-## RequiredDeps: Syndicator
-## Version: 1.0.0
-
-SyndicatorAccounts.lua

@@ -12,7 +12,7 @@ import {
   type FileSystem,
 } from './fs'
 import { isInside, isSafeFileName, joinPath } from './paths'
-import type { AddonProfile, ExistingOutput, RenderOutput } from './profile'
+import type { AddonProfile, ExistingOutput, RenderOutput, SupportingAddonOutput } from './profile'
 import { bytesEqual, decodeUtf8, encodeUtf8 } from './text'
 import { addonDir, readClientInfo } from './wow'
 
@@ -132,6 +132,27 @@ function validateOutput(outputDir: string, output: RenderOutput): void {
   }
 }
 
+async function writeSupportingAddon(
+  fs: FileSystem,
+  gameDir: string,
+  { addon, files }: SupportingAddonOutput,
+  written: string[],
+  options?: AtomicWriteOptions,
+): Promise<void> {
+  if (!isSafeFileName(addon))
+    throw new SyncError('invalid-output', `invalid addon folder: ${addon}`)
+  const dir = addonDir(gameDir, addon)
+  validateOutput(dir, { files, remove: [] })
+  await fs.mkdir(dir)
+  for (const { name, text } of files) {
+    const path = joinPath(dir, name)
+    const bytes = encodeUtf8(text)
+    if ((await fs.stat(path))?.isFile && bytesEqual(await fs.readFile(path), bytes)) continue
+    await writeFileAtomic(fs, path, bytes, options)
+    written.push(`${addon}/${name}`)
+  }
+}
+
 /**
  * Sync one profile: load the selected accounts, render the output and
  * write the files whose content changed. Accounts that fail to load are
@@ -171,6 +192,7 @@ export async function runSync(
   for (const id of [...new Set(task.accounts)].sort()) {
     try {
       const source = await loadAccountSourceWithRetry(fs, gameDir, profile, id, options.retry)
+      if (profile.hasData?.(source, gameDir) === false) continue
       prepared.push({ id, data: profile.prepare(source) })
     } catch (error) {
       failed.push(toAccountFailure(id, error))
@@ -190,6 +212,8 @@ export async function runSync(
   const written: string[] = []
   const unchanged: string[] = []
   const removed: string[] = []
+  const supporting = profile.supportingAddon?.(client)
+  if (supporting) await writeSupportingAddon(fs, gameDir, supporting, written, options.write)
   await fs.mkdir(outputDir)
   for (const file of output.files) {
     const data = encodeUtf8(file.text)

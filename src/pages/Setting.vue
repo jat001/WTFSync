@@ -162,7 +162,7 @@ function onReset() {
         <div class="flex items-center justify-between gap-6 px-5 py-4">
           <div>
             <p class="text-sm font-medium text-highlighted">游戏版本</p>
-            <p class="mt-0.5 text-xs text-muted">每个版本分别保存账号选择</p>
+            <p class="mt-0.5 text-xs text-muted">查看和同步该版本的插件存档</p>
           </div>
           <AppSelect
             v-model="settings.flavor"
@@ -179,7 +179,7 @@ function onReset() {
         <div class="flex items-start justify-between gap-6 px-5 py-4">
           <div>
             <p class="text-sm font-medium text-highlighted">恢复默认设置</p>
-            <p class="mt-0.5 text-xs text-muted">将游戏目录、账号选择等所有选项还原为初始值</p>
+            <p class="mt-0.5 text-xs text-muted">将游戏目录、主题等选项还原为初始值</p>
           </div>
           <UButton
             label="恢复默认"
@@ -206,7 +206,7 @@ function onReset() {
     <UModal
       v-model:open="isResetOpen"
       title="恢复默认设置？"
-      description="游戏目录、账号选择等所有选项将还原为初始值，已生成的同步模块不受影响。"
+      description="游戏目录、主题等选项将还原为初始值，已生成的同步模块仍保留在游戏目录。"
       :ui="{ footer: 'justify-end' }"
     >
       <template #footer>

@@ -121,6 +121,13 @@ export function asTable(node: LuaNode | undefined): LuaTable | undefined {
   return node?.kind === 'table' ? node : undefined
 }
 
+export function hasTableData(node: LuaNode | undefined): boolean {
+  for (const value of tableEntries(node).values()) {
+    if (value.kind !== 'nil') return true
+  }
+  return false
+}
+
 export function asString(node: LuaNode | undefined): string | undefined {
   return node?.kind === 'string' ? node.value : undefined
 }

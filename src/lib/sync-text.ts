@@ -43,3 +43,30 @@ export function summarizeReport(report: SyncReport): string {
   if (report.failed.length > 0) parts.push(`${report.failed.length} 个账号失败`)
   return parts.join('，')
 }
+import type { ActivityEntry } from '../composables/useSync'
+
+export function activityState(entry: ActivityEntry): 'success' | 'partial' | 'failed' {
+  const hasSuccess = entry.outcomes.some(
+    ({ report }) => report && (report.synced.length > 0 || !report.failed.length),
+  )
+  const hasFailure = entry.outcomes.some(
+    ({ error, report }) => error !== null || Boolean(report?.failed.length),
+  )
+  return hasFailure ? (hasSuccess ? 'partial' : 'failed') : 'success'
+}
+
+export function summarizeActivity(entry: ActivityEntry): string {
+  const state = activityState(entry)
+  const profiles = entry.outcomes.length
+  const failed = entry.outcomes.reduce(
+    (total, { error, report }) => total + Number(error !== null || Boolean(report?.failed.length)),
+    0,
+  )
+  if (state === 'failed') return `${failed} 个插件同步失败`
+  if (failed) return `处理了 ${profiles} 个插件，${failed} 个有失败记录`
+  const changed = entry.outcomes.reduce(
+    (total, { report }) => total + (report ? report.written.length + report.removed.length : 0),
+    0,
+  )
+  return `已同步 ${profiles} 个插件，${changed ? `更新 ${changed} 个文件` : '文件均为最新'}`
+}

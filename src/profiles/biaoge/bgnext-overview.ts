@@ -2,11 +2,13 @@ import {
   asNumber,
   asString,
   asTable,
+  hasTableData,
   tableEntries,
   valueOf,
   type LuaNode,
   type LuaTable,
 } from '../../core/lua/ast'
+import { availableCharacterData } from '../../core/profile'
 import { foreverRuleset } from '../../lib/wow-realms'
 import { currencyNames, difficultyNames } from './overview-names'
 import {
@@ -184,6 +186,16 @@ export function readBGNextOverview(
           faction: asString(valueOf(entry, 'faction')),
           level: numberField(entry, 'level'),
           itemLevel: numberField(entry, 'itemLevel'),
+          data: availableCharacterData({
+            equipment: hasTableData(valueOf(entry, 'equipment')),
+            raid: Boolean(asTable(valueOf(entry, 'raidStates'))),
+            money: copper !== undefined,
+            currency: hasTableData(valueOf(entry, 'currencies')),
+            tasks: hasTableData(valueOf(entry, 'activityStates')),
+            professions: ['professions', 'secondarySkills', 'professionCooldowns'].some((section) =>
+              hasTableData(valueOf(entry, section)),
+            ),
+          }),
           gold: copper === undefined ? undefined : copper / 10_000,
           restedXp: numberField(entry, 'restXpPercent'),
           raids: readRaids(valueOf(entry, 'raidStates'), family, catalog),

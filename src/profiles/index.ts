@@ -4,12 +4,7 @@ import { biaoge } from './biaoge'
 import { bgnext } from './bgnext'
 import { syndicatorSync } from './syndicator'
 
-/** Every supported addon, in display order. Register new profiles here. */
-export const profiles: readonly AddonProfile[] = [biaoge, bgnext, syndicatorSync, bagsync]
-
-/** Profile shown first in the UI. */
-export const defaultProfile: AddonProfile = biaoge
-
-export function findProfile(id: string): AddonProfile | undefined {
-  return profiles.find((profile) => profile.id === id)
-}
+/** Every supported addon, sorted alphabetically by its name in the game. */
+export const profiles: readonly AddonProfile[] = [bagsync, biaoge, bgnext, syndicatorSync].sort(
+  (a, b) => a.requiredAddon.localeCompare(b.requiredAddon, 'en', { sensitivity: 'base' }),
+)

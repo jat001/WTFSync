@@ -1,0 +1,3 @@
+local name, ns = ...
+ns.accounts = {}
+WTFSyncAccounts_RegisterPayload(name, ns.accounts)

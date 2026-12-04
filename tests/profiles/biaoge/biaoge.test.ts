@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import loaderTemplate from '../../../addons/BiaoGeAccounts/BiaoGeAccounts.lua?raw'
-import tocTemplate from '../../../addons/BiaoGeAccounts/BiaoGeAccounts.toc?raw'
+import bridgeTemplate from '../../../addons/WTFSyncAccounts/BGLite.lua?raw'
+import loaderTemplate from '../../../addons/WTFSyncAccounts/Payload.lua?raw'
+import tocTemplate from '../../../addons/WTFSyncAccounts/Payload.toc?raw'
 import { runSync } from '../../../src/core/engine'
-import { parseSavedVariables } from '../../../src/core/lua/parser'
+import { parseLuaSource, parseSavedVariables } from '../../../src/core/lua/parser'
 import { MemoryFileSystem } from '../../helpers/memory-fs'
 import type { AccountSource } from '../../../src/core/profile'
 import { toCrlf } from '../../../src/core/text'
@@ -24,6 +25,8 @@ function accountSource(id: string, text: string): AccountSource {
 function expectedToc(accountFiles: string[]): string {
   return toCrlf(tocTemplate)
     .replace('{{INTERFACE}}', String(CLIENT.interfaceVersion))
+    .replace('{{HOST}}', 'BGLite')
+    .replace('{{ADDON}}', 'BiaoGeAccounts')
     .replace(
       /BiaoGeAccounts\.lua(?:\r\n)*$/,
       ['BiaoGeAccounts.lua', '', ...accountFiles].join('\r\n'),
@@ -31,8 +34,8 @@ function expectedToc(accountFiles: string[]): string {
 }
 
 describe('EXPORT_KEYS', () => {
-  it('follows the loader whitelist without accountName', () => {
-    expect(parseLoaderKeys(loaderTemplate)).toContain('accountName')
+  it('exports only game data from the bridge whitelist', () => {
+    expect(parseLoaderKeys(bridgeTemplate)).toEqual(EXPORT_KEYS)
     expect(EXPORT_KEYS).toEqual([
       'PlayerItemsLevel',
       'playerInfo',
@@ -56,7 +59,7 @@ describe('EXPORT_KEYS', () => {
 })
 
 describe('BGLite profile', () => {
-  it('writes account files in the BiaoGeUpdater format', () => {
+  it('writes one namespaced payload record per account', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const account = generateAccount(`10000000${seed}#1`, seed)
       const data = biaoge.prepare(accountSource(account.id, account.source))
@@ -70,9 +73,17 @@ describe('BGLite profile', () => {
     )
   })
 
+  it('produces loadable account files when the player table has no trailing comma', () => {
+    const source = accountSource('1#1', 'BiaoGe = { playerInfo = { [0] = { Demo = {} } } }')
+    const output = biaoge.prepare(source)
+    expect(output).toContain('id = "1#1", data = {')
+    expect(output).toContain('["playerInfo"] = { [0] = { Demo = {} } },')
+    expect(() => parseLuaSource(new TextEncoder().encode(output))).not.toThrow()
+  })
+
   it('summarizes characters', () => {
     const account = generateAccount('100000001#1', 7)
-    expect(biaoge.summarize(accountSource(account.id, account.source))).toEqual(
+    expect(biaoge.summarize(accountSource(account.id, account.source))).toMatchObject(
       account.characters.map(({ realm, name, classFile, level, faction, itemLevel }) => ({
         realm,
         name,
@@ -87,8 +98,9 @@ describe('BGLite profile', () => {
   it('fills the interface version into the toc', () => {
     const toc = renderToc(['1#1.lua', '2#1.lua'], CLIENT.interfaceVersion)
     expect(toc).toBe(expectedToc(['1#1.lua', '2#1.lua']))
-    expect(toc).toContain('\r\n## Interface: 38002\r\n')
-    expect(toc).toContain('\r\n## RequiredDeps: BGLite\r\n')
+    expect(toc).toContain('## Interface: 38002\r\n')
+    expect(toc).toContain('\r\n## RequiredDeps: WTFSyncAccounts\r\n')
+    expect(toc).toContain('\r\n## LoadOnDemand: 1\r\n')
     expect(toc).not.toContain('{{')
   })
 
@@ -114,9 +126,31 @@ describe('BGLite profile', () => {
     expect(output.files[2]?.text).toBe(expectedToc(['1#1.lua', '2#1.lua']))
     expect(output.remove).toEqual(['3#1.lua'])
     expect(biaoge.syncedAccounts?.(existing)).toEqual(['1#1', '2#1', '3#1'])
+
+    const previousToc = renderToc(['2#1.lua'], 1).replace(
+      'X-WTFSync-Payload: 2',
+      'X-WTFSync-Payload: 1',
+    )
+    const previousVersion = {
+      files: new Map([
+        ['BiaoGeAccounts.toc', previousToc],
+        ['2#1.lua', 'previous payload'],
+      ]),
+    }
+    expect(biaoge.syncedAccounts?.(previousVersion)).toEqual([])
+    const regenerated = biaoge.render({
+      accounts: [],
+      failed: ['2#1'],
+      existing: previousVersion,
+      client: CLIENT,
+    })
+    expect(regenerated.files.find(({ name }) => name.endsWith('.toc'))?.text).not.toContain(
+      '2#1.lua',
+    )
+    expect(regenerated.remove).toEqual([])
   })
 
-  it('syncs BGLite accounts and upgrades the existing output in place', async () => {
+  it('syncs BGLite accounts and writes the launcher without migrating sibling addons', async () => {
     const fs = new MemoryFileSystem()
     const gameDir = createGame(fs, { version: CLIENT.version })
     fs.setFile(`${gameDir}\\Interface\\AddOns\\BGLite\\BGLite.toc`, '## SavedVariables: BiaoGe')
@@ -130,10 +164,12 @@ describe('BGLite profile', () => {
     const task = { gameDir, profile: biaoge, accounts: ids }
     const out = `${gameDir}\\Interface\\AddOns\\BiaoGeAccounts`
     const tocPath = `${out}\\BiaoGeAccounts.toc`
-    fs.setFile(
-      tocPath,
-      expectedToc(accountFiles).replace('## RequiredDeps: BGLite', '## RequiredDeps: BiaoGe'),
-    )
+    const oldSyndicator = `${gameDir}\\Interface\\AddOns\\SyndicatorAccounts`
+    const oldSyndicatorToc = `${oldSyndicator}\\SyndicatorAccounts.toc`
+    const legacyToc =
+      '## Author: WTFSync\n## RequiredDeps: Syndicator\nSyndicatorAccounts.lua\n100#1.lua'
+    fs.setFile(oldSyndicatorToc, legacyToc)
+    fs.setFile(`${oldSyndicator}\\100#1.lua`, '-- keep existing inventory bytes')
 
     const report = await runSync(fs, task, 'manual')
     expect(report.profileId).toBe('biaoge')
@@ -143,6 +179,14 @@ describe('BGLite profile', () => {
     }
     expect(fs.getText(`${out}\\BiaoGeAccounts.lua`)).toBe(toCrlf(loaderTemplate))
     expect(fs.getText(tocPath)).toBe(expectedToc(accountFiles))
+    const launcher = fs.getText(
+      `${gameDir}\\Interface\\AddOns\\WTFSyncAccounts\\WTFSyncAccounts.toc`,
+    )
+    expect(launcher).toContain('## Group: WTFSyncAccounts')
+    expect(launcher).toContain('Bootstrap.lua')
+    for (const file of accountFiles) expect(launcher).not.toContain(file)
+    expect(fs.getText(oldSyndicatorToc)).toBe(legacyToc)
+    expect(fs.getText(`${oldSyndicator}\\100#1.lua`)).toBe('-- keep existing inventory bytes')
 
     const again = await runSync(fs, task, 'manual')
     expect(again.written).toEqual([])

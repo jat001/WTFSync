@@ -2,6 +2,7 @@ import {
   asNumber,
   asString,
   asTable,
+  hasTableData,
   tableEntries,
   valueOf,
   type LuaKeyValue,
@@ -11,7 +12,7 @@ import {
 import { equipmentSlots } from '../../lib/equipment-slots'
 import { itemLinkFields } from '../../lib/wow-item-link'
 import type { ForeverRuleset } from '../../lib/wow-realms'
-import type { Character } from '../../core/profile'
+import { availableCharacterData, type Character } from '../../core/profile'
 import {
   currencyNames,
   difficultyNames,
@@ -146,6 +147,10 @@ export function readCharacterSummaries(root: LuaTable): CharacterSummary[] {
     const realm = textField(realmNames, realmId) ?? String(realmId)
     for (const [name, info] of tableEntries(players)) {
       if (typeof name !== 'string' || !asTable(info)) continue
+      const subject = { realmId, name }
+      const data = (section: string) => characterData(root, section, subject)
+      const money = asTable(data('MONEY')) ?? asTable(data('Money'))
+      const bag = data('bag')
       characters.push({
         realm,
         realmId,
@@ -156,6 +161,19 @@ export function readCharacterSummaries(root: LuaTable): CharacterSummary[] {
         itemLevel:
           numberField(info, 'iLevel') ??
           asNumber(characterData(root, 'PlayerItemsLevel', { realmId, name })),
+        data: availableCharacterData({
+          equipment: hasTableData(data('equip')),
+          raid: Boolean(
+            asTable(data('RaidCD')) ?? asTable(data('FBCD')) ?? asTable(data('worldBossCD')),
+          ),
+          bags: hasTableData(valueOf(bag, 'bag')),
+          bank: hasTableData(valueOf(bag, 'bank')),
+          mail: hasTableData(valueOf(bag, 'mail')),
+          money: numberField(money, 'money') !== undefined,
+          currency: [...tableEntries(money).keys()].some((id) => typeof id === 'number'),
+          tasks: hasTableData(data('QuestCD')),
+          professions: hasTableData(data('tradeSkillCooldown')),
+        }),
       })
     }
   }

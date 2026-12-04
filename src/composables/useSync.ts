@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
-import { scanAccounts, type AccountInfo } from '../core/accounts'
+import { isValidAccountName, scanAccounts, type AccountInfo } from '../core/accounts'
 import {
   createSyncQueue,
   outputDirOf,
@@ -12,7 +12,7 @@ import {
 } from '../core/engine'
 import { errorMessage } from '../core/errors'
 import { isDirectory } from '../core/fs'
-import { joinPath } from '../core/paths'
+import { basename, joinPath } from '../core/paths'
 import type { AddonProfile } from '../core/profile'
 import { tauriFs } from '../core/tauri-fs'
 import { watchSources, type SourceWatch } from '../core/watcher'
@@ -23,7 +23,7 @@ import { isTauri } from '../lib/tauri'
 import { profiles } from '../profiles'
 import { bgnext } from '../profiles/bgnext'
 import { bgNextSaveSource } from '../profiles/biaoge'
-import { accountSelectionKey, settingsReady, useSettings } from './useSettings'
+import { settingsReady, useSettings } from './useSettings'
 
 /** What is known about one profile in the current game directory. */
 export interface ProfileStatus {
@@ -38,12 +38,10 @@ export interface ProfileStatus {
 
 export interface ActivityEntry {
   id: number
-  profileId: string
+  gameDir: string
   trigger: SyncTrigger
   at: number
-  report: SyncReport | null
-  /** User-facing message when the whole sync failed. */
-  error: string | null
+  outcomes: SyncOutcome[]
 }
 
 export interface SyncOutcome {
@@ -68,7 +66,7 @@ const scan = ref<{
 const scanning = ref(false)
 const scanError = ref<string | null>(null)
 const runningCount = ref(0)
-const activity = ref<ActivityEntry[]>([])
+const history = ref<ActivityEntry[]>([])
 const sourceWatch = shallowRef<SourceWatch | null>(null)
 const watchError = ref<string | null>(null)
 
@@ -78,107 +76,88 @@ const gameDir = computed(() =>
 
 const statuses = computed(() => (scan.value?.gameDir === gameDir.value ? scan.value.statuses : {}))
 const bgNextAccounts = computed(() => statuses.value[bgnext.id]?.accounts ?? [])
+const activity = computed(() => history.value.filter(({ gameDir: dir }) => dir === gameDir.value))
 
-function selectionKey(profile: AddonProfile): string {
-  return accountSelectionKey(gameDir.value, profile.id)
-}
-
-function selectedAccounts(profile: AddonProfile): string[] {
-  const known = new Set(statuses.value[profile.id]?.accounts.map(({ id }) => id))
-  return (settings.selections[selectionKey(profile)] ?? []).filter((id) => known.has(id))
-}
-
-function setSelectedAccounts(profile: AddonProfile, ids: string[]): void {
-  settings.selections = {
-    ...settings.selections,
-    [selectionKey(profile)]: [...new Set(ids)].sort(),
+function syncAccounts(status: ProfileStatus): string[] {
+  const found = new Map(status.accounts.map((account) => [account.id, account]))
+  const accounts = new Set<string>()
+  for (const { id, hasData, failure } of status.accounts) {
+    if (hasData || (failure && failure.reason !== 'missing-source' && isValidAccountName(id)))
+      accounts.add(id)
   }
+  // Pass unreadable or missing previously synced sources back to the engine so
+  // their last usable export survives. A confirmed empty source can be removed.
+  for (const id of status.syncedAccounts) {
+    const account = found.get(id)
+    if (!account || account.failure) accounts.add(id)
+  }
+  return [...accounts].sort()
 }
 
-function toggleAccount(profile: AddonProfile, id: string, selected: boolean) {
-  if (!statuses.value[profile.id]?.accounts.some((account) => account.id === id)) return
-  const ids = selectedAccounts(profile).filter((x) => x !== id)
-  setSelectedAccounts(profile, selected ? [...ids, id] : ids)
-}
-
-/** Profiles with selected accounts, as tasks for the current game dir. */
 const tasks = computed<SyncTask[]>(() => {
-  if (!gameDir.value) return []
-  return profiles
-    .map((profile) => ({
-      gameDir: gameDir.value,
-      profile,
-      accounts: selectedAccounts(profile),
-    }))
-    .filter((task) => task.accounts.length > 0)
+  return profiles.flatMap((profile) => {
+    const status = statuses.value[profile.id]
+    if (!status?.requiredAddonInstalled) return []
+    const accounts = syncAccounts(status)
+    return accounts.length || status.syncedAccounts.length
+      ? [{ gameDir: gameDir.value, profile, accounts }]
+      : []
+  })
+})
+
+const watchTarget = computed(() => {
+  const accounts = new Set<string>()
+  const sourceFiles = new Set<string>()
+  for (const profile of profiles) {
+    const status = statuses.value[profile.id]
+    if (!status?.requiredAddonInstalled) continue
+    for (const { id } of status.accounts) if (isValidAccountName(id)) accounts.add(id)
+    for (const name of profile.sourceFiles) sourceFiles.add(name)
+  }
+  return {
+    gameDir: gameDir.value,
+    accounts: [...accounts].sort(),
+    profile: { sourceFiles: [...sourceFiles].sort() },
+  }
 })
 
 let nextActivityId = 1
-function record(entry: Omit<ActivityEntry, 'id'>): void {
-  activity.value = [{ id: nextActivityId++, ...entry }, ...activity.value].slice(0, MAX_ACTIVITY)
-}
+const queue = createSyncQueue((task, trigger) => runSync(fs, task, trigger))
 
-const queue = createSyncQueue(async (task, trigger) => {
+async function sync(
+  trigger: SyncTrigger,
+  changedFiles?: ReadonlySet<string>,
+): Promise<ActivityEntry | undefined> {
+  const dir = gameDir.value
+  if (!isTauri || !dir) return
+  if (trigger === 'manual' || trigger === 'watch') await refresh()
+  if (dir !== gameDir.value || scanError.value || (trigger === 'watch' && !settings.autoSync))
+    return
+  const targets = tasks.value.filter(
+    ({ profile }) =>
+      !changedFiles || profile.sourceFiles.some((file) => changedFiles.has(file.toLowerCase())),
+  )
+  if (!targets.length) return
+
   runningCount.value++
   try {
-    const report = await runSync(fs, task, trigger)
-    record({
-      profileId: task.profile.id,
-      trigger,
-      at: report.finishedAt,
-      report,
-      error: null,
-    })
-    return report
-  } catch (error) {
-    record({
-      profileId: task.profile.id,
-      trigger,
-      at: Date.now(),
-      report: null,
-      error: describeSyncError(error, task.profile),
-    })
-    throw error
+    const outcomes = await Promise.all(
+      targets.map(async (task): Promise<SyncOutcome> => {
+        const { profile } = task
+        try {
+          return { profile, report: await queue(task, trigger), error: null }
+        } catch (error) {
+          return { profile, report: null, error: describeSyncError(error, profile) }
+        }
+      }),
+    )
+    const entry = { id: nextActivityId++, gameDir: dir, trigger, at: Date.now(), outcomes }
+    history.value = [entry, ...history.value].slice(0, MAX_ACTIVITY)
+    return entry
   } finally {
     runningCount.value--
-    // Sources may have changed (watch) and the output certainly did.
-    void refresh()
+    if (dir === gameDir.value) void refresh()
   }
-})
-
-function canSyncProfile(profile: AddonProfile, trigger: SyncTrigger = 'manual'): boolean {
-  if (selectedAccounts(profile).length > 0) return true
-  return (
-    trigger === 'manual' &&
-    settings.selections[selectionKey(profile)]?.length === 0 &&
-    (statuses.value[profile.id]?.syncedAccounts.length ?? 0) > 0
-  )
-}
-
-/**
- * Sync profiles of the current game directory. A manual sync also covers a
- * profile whose selection was explicitly emptied but whose output still lists
- * accounts, so deselecting everything clears the output too.
- */
-async function sync(trigger: SyncTrigger, only?: AddonProfile): Promise<SyncOutcome[]> {
-  if (!isTauri || !gameDir.value) return []
-  const targets = profiles.filter(
-    (profile) => (!only || profile.id === only.id) && canSyncProfile(profile, trigger),
-  )
-  return Promise.all(
-    targets.map(async (profile): Promise<SyncOutcome> => {
-      const task = {
-        gameDir: gameDir.value,
-        profile,
-        accounts: selectedAccounts(profile),
-      }
-      try {
-        return { profile, report: await queue(task, trigger), error: null }
-      } catch (error) {
-        return { profile, report: null, error: describeSyncError(error, profile) }
-      }
-    }),
-  )
 }
 
 async function loadStatus(dir: string, profile: AddonProfile): Promise<ProfileStatus> {
@@ -193,18 +172,6 @@ async function loadStatus(dir: string, profile: AddonProfile): Promise<ProfileSt
     outputExists: existing !== null,
     syncedAccounts: existing ? (profile.syncedAccounts?.(existing) ?? []) : [],
   }
-}
-
-/**
- * Keep selections that belong to this directory. On a first visit, adopt the
- * existing output's accounts. Preserve saved choices if none can be verified,
- * for example while the account directory is temporarily unavailable.
- */
-function restoreSelection(profile: AddonProfile, status: ProfileStatus): void {
-  const saved = settings.selections[selectionKey(profile)]
-  const known = new Set(status.accounts.map((account) => account.id))
-  const ids = (saved ?? status.syncedAccounts).filter((id) => known.has(id))
-  if (ids.length > 0 && ids.length !== saved?.length) setSelectedAccounts(profile, ids)
 }
 
 let refreshToken = 0
@@ -226,10 +193,6 @@ async function refresh(): Promise<void> {
     flavors.value = nextFlavors
     scan.value = { gameDir: dir, statuses: next }
     scanError.value = null
-    for (const profile of profiles) {
-      const status = next[profile.id]
-      if (status) restoreSelection(profile, status)
-    }
   } catch (error) {
     if (token === refreshToken) scanError.value = errorMessage(error)
   } finally {
@@ -244,15 +207,19 @@ async function rewatch(): Promise<void> {
   sourceWatch.value?.stop()
   sourceWatch.value = null
   watchError.value = null
-  if (!isTauri || !settings.autoSync || tasks.value.length === 0) return
+  const target = watchTarget.value
+  if (
+    !isTauri ||
+    !settings.autoSync ||
+    !target.gameDir ||
+    !target.accounts.length ||
+    !target.profile.sourceFiles.length
+  )
+    return
   try {
-    const handle = await watchSources(fs, tasks.value, (changed) => {
-      // Use the current selection; the watch may predate a change.
-      if (!settings.autoSync) return
-      const task = tasks.value.find(
-        (t) => t.gameDir === changed.gameDir && t.profile.id === changed.profile.id,
-      )
-      if (task) void queue(task, 'watch').catch(() => {})
+    const handle = await watchSources(fs, [target], ({ gameDir: dir }, paths) => {
+      if (settings.autoSync && dir === gameDir.value)
+        void sync('watch', new Set(paths.map((file) => basename(file).toLowerCase())))
     })
     if (token === watchToken) {
       sourceWatch.value = handle
@@ -300,10 +267,7 @@ function start(): void {
 
     let timer: ReturnType<typeof setTimeout> | undefined
     watch(
-      () =>
-        settings.autoSync
-          ? JSON.stringify(tasks.value.map((t) => [t.gameDir, t.profile.id, t.accounts]))
-          : '',
+      () => (settings.autoSync ? JSON.stringify(watchTarget.value) : ''),
       () => {
         clearTimeout(timer)
         timer = setTimeout(() => void rewatch(), REWATCH_DELAY_MS)
@@ -338,10 +302,6 @@ export function useSync() {
     sourceWatch,
     watchedAccounts,
     watchError,
-    canSyncProfile,
-    selectedAccounts,
-    setSelectedAccounts,
-    toggleAccount,
     chooseGameDirectory,
     refresh,
     sync,

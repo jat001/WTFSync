@@ -11,8 +11,7 @@ import { EXPORT_KEYS } from '../../src/profiles/biaoge/index'
 
 /**
  * Generates BGLite.lua files with made-up accounts and characters, shaped
- * like the real BiaoGe table and written the way WoW serializes it, plus the
- * account file BiaoGeUpdater produces for them.
+ * like the real BiaoGe table and written the way WoW serializes it.
  */
 
 const REALM_IDS = [4533, 4534, 6379, 6380, 6382, 6384]
@@ -266,17 +265,16 @@ export function generateAccount(id: string, seed: number): GeneratedAccount {
   }
 }
 
-/** The account file BiaoGeUpdater writes for a generated account. */
+/** The payload entry for a generated account. */
 export function expectedAccountFile(account: GeneratedAccount): string {
-  const blocks: string[] = []
-  for (const key of EXPORT_KEYS) {
-    let text = account.exported.get(key)
-    if (text === undefined) continue
-    if (key === 'playerInfo') {
-      // The account name goes right before the table's closing brace.
-      text = `${text.slice(0, -2)}["accountName"]=${quoteLuaString(account.id)},},`
-    }
-    blocks.push(`table.insert(_BiaoGeAccounts, {\r\n    ${text}\r\n})`)
-  }
-  return `if not _BiaoGeAccounts then return end\r\n${blocks.join('\r\n')}`
+  const fields = EXPORT_KEYS.flatMap((key) => account.exported.get(key) ?? [])
+  return [
+    'local _, ns = ...',
+    'if ns and ns.accounts then',
+    `    table.insert(ns.accounts, { id = ${quoteLuaString(account.id)}, data = {`,
+    ...fields,
+    '    } })',
+    'end',
+    '',
+  ].join('\r\n')
 }

@@ -1,8 +1,15 @@
-import loaderTemplate from '../../../addons/BiaoGeAccounts/BiaoGeAccounts.lua?raw'
-import tocTemplate from '../../../addons/BiaoGeAccounts/BiaoGeAccounts.toc?raw'
+import loaderTemplate from '../../../addons/WTFSyncAccounts/BGLite.lua?raw'
 import { loadAccountSourceWithRetry } from '../../core/accounts'
 import type { FileSystem } from '../../core/fs'
-import { asTable, fieldOf, sourceText, type LuaChunk, type LuaTable } from '../../core/lua/ast'
+import {
+  asTable,
+  hasTableData,
+  sourceText,
+  tableEntries,
+  valueOf,
+  type LuaChunk,
+  type LuaTable,
+} from '../../core/lua/ast'
 import { quoteLuaString } from '../../core/lua/string'
 import { basename } from '../../core/paths'
 import {
@@ -11,6 +18,7 @@ import {
   type AddonProfile,
   type Character,
 } from '../../core/profile'
+import { toCrlf } from '../../core/text'
 import { foreverCharacterKey } from '../../lib/wow-realms'
 import { createAccountAddon } from '../account-addon'
 import { loadForeverRulesets } from '../syndicator/rulesets'
@@ -21,8 +29,8 @@ import { loadRaidCatalog, type RaidCatalog } from './raid-catalog'
 
 /**
  * BGLite stores account data in the `BiaoGe` SavedVariables table. Its
- * RoleOverview extension reads the existing `BiaoGeAccounts` format for
- * data from other accounts, so this profile reuses that loader and format.
+ * WTFSync exports the character and history tables that its BGLite bridge
+ * exposes to the RoleOverview extension.
  */
 
 export const BGLITE_SAVE_FILE = 'BGLite.lua'
@@ -31,11 +39,7 @@ export const biaogeSaveFiles = [BGLITE_SAVE_FILE, BGNEXT_SAVE_FILE] as const
 export type BiaoGeSaveFile = (typeof biaogeSaveFiles)[number]
 
 const GLOBAL_NAME = 'BiaoGe'
-const CRLF = '\r\n'
-const output = createAccountAddon('BiaoGeAccounts', loaderTemplate, tocTemplate)
-
-/** Field the loader adds itself; it is injected, not copied. */
-const ACCOUNT_NAME_KEY = 'accountName'
+const output = createAccountAddon('BiaoGeAccounts')
 
 /** Field whitelist from the loader template (`local tbl = { ... }`). */
 export function parseLoaderKeys(loader: string): string[] {
@@ -48,9 +52,7 @@ export function parseLoaderKeys(loader: string): string[] {
  * Top-level fields of `BiaoGe` copied into each account file, in order.
  * Derived from the loader so the two can never drift apart.
  */
-export const EXPORT_KEYS: readonly string[] = parseLoaderKeys(loaderTemplate).filter(
-  (key) => key !== ACCOUNT_NAME_KEY,
-)
+export const EXPORT_KEYS: readonly string[] = parseLoaderKeys(loaderTemplate)
 
 export function readBiaoGeSave(source: AccountSource, name: BiaoGeSaveFile = BGLITE_SAVE_FILE) {
   const file = source.files.get(name)
@@ -67,6 +69,16 @@ export function bgNextSaveSource(gameDir: string) {
     summarize(source: AccountSource): Character[] {
       const { root } = readBiaoGeSave(source, BGNEXT_SAVE_FILE)
       return readBGNextOverview(root, source.id, basename(gameDir))
+    },
+    hasData(source: AccountSource, dir: string): boolean {
+      const { root } = readBiaoGeSave(source, BGNEXT_SAVE_FILE)
+      const families = asTable(valueOf(valueOf(root, 'BGNext'), 'ownCharacters'))
+      if (!families) throw new ProfileDataError('BGNext.lua has no ownCharacters table')
+      const relevant =
+        basename(dir) === '_forever_'
+          ? [valueOf(families, 'forever')]
+          : [...tableEntries(families).values()]
+      return relevant.some((realms) => [...tableEntries(realms).values()].some(hasTableData))
     },
   }
 }
@@ -119,28 +131,15 @@ export async function loadBiaoGeBills(
   return readBills(root, id, raids.bills, name === BGNEXT_SAVE_FILE ? 'BGNext' : undefined)
 }
 
-/**
- * Data file of one account: each exported field's original text wrapped in
- * `table.insert(_BiaoGeAccounts, { ... })`, with the account name injected
- * into `playerInfo`.
- */
+/** Store one account's selected BGLite tables in the payload namespace. */
 export function renderAccountFile(account: string, chunk: LuaChunk, root: LuaTable): string {
-  const blocks: string[] = []
-  for (const key of EXPORT_KEYS) {
-    const field = fieldOf(root, key)
-    if (!field) continue
-    let text: string
-    if (key === 'playerInfo' && field.value.kind === 'table') {
-      // Insert right before the table's closing brace.
-      const brace = field.value.end - 1
-      const entry = `[${quoteLuaString(ACCOUNT_NAME_KEY)}]=${quoteLuaString(account)},`
-      text = sourceText(chunk, field.start, brace) + entry + sourceText(chunk, brace, field.end)
-    } else {
-      text = sourceText(chunk, field.start, field.end)
-    }
-    blocks.push(`table.insert(_BiaoGeAccounts, {${CRLF}    ${text}${CRLF}})`)
-  }
-  return `if not _BiaoGeAccounts then return end${CRLF}${blocks.join(CRLF)}`
+  const records = EXPORT_KEYS.flatMap((key) => {
+    const table = asTable(valueOf(root, key))
+    return table ? [`[${quoteLuaString(key)}] = ${sourceText(chunk, table.start, table.end)},`] : []
+  })
+  return toCrlf(
+    `local _, ns = ...\nif ns and ns.accounts then\n    table.insert(ns.accounts, { id = ${quoteLuaString(account)}, data = {\n${records.join('\n')}\n    } })\nend\n`,
+  )
 }
 
 /**
@@ -155,7 +154,6 @@ function summarize(source: AccountSource): Character[] {
 }
 
 export const biaoge: AddonProfile<string> = {
-  // Keep the stored profile ID so existing account selections still apply.
   id: 'biaoge',
   name: 'BGLite 金团表格',
   requiredAddon: 'BGLite',
@@ -163,6 +161,13 @@ export const biaoge: AddonProfile<string> = {
   outputDir: 'Interface/AddOns/BiaoGeAccounts',
 
   summarize,
+  hasData(source) {
+    const { root } = readBiaoGeSave(source)
+    return EXPORT_KEYS.some(
+      (key) =>
+        key !== 'realmName' && [...tableEntries(valueOf(root, key)).values()].some(hasTableData),
+    )
+  },
 
   prepare(source) {
     const { chunk, root } = readBiaoGeSave(source)
@@ -171,4 +176,5 @@ export const biaoge: AddonProfile<string> = {
 
   render: output.render,
   syncedAccounts: output.syncedAccounts,
+  supportingAddon: output.supportingAddon,
 }

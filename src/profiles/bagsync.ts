@@ -1,9 +1,16 @@
-import loaderTemplate from '../../addons/BagSyncAccounts/BagSyncAccounts.lua?raw'
-import tocTemplate from '../../addons/BagSyncAccounts/BagSyncAccounts.toc?raw'
-import { asString, asTable, sourceText, tableEntries, valueOf } from '../core/lua/ast'
+import {
+  asNumber,
+  asString,
+  asTable,
+  hasTableData,
+  sourceText,
+  tableEntries,
+  valueOf,
+} from '../core/lua/ast'
 import { quoteLuaString } from '../core/lua/string'
 import {
   ProfileDataError,
+  availableCharacterData,
   type AccountSource,
   type AddonProfile,
   type Character,
@@ -13,7 +20,7 @@ import { foreverRuleset, foreverRulesetLabel } from '../lib/wow-realms'
 import { createAccountAddon } from './account-addon'
 
 const sourceFile = 'BagSync.lua'
-const output = createAccountAddon('BagSyncAccounts', loaderTemplate, tocTemplate)
+const output = createAccountAddon('BagSyncAccounts')
 
 function readSave(source: AccountSource) {
   const file = source.files.get(sourceFile)
@@ -48,10 +55,37 @@ export const bagsync: AddonProfile<string> = {
           name,
           classFile: asString(valueOf(data, 'class')),
           faction: asString(valueOf(data, 'faction')),
+          data: availableCharacterData({
+            equipment: hasTableData(valueOf(data, 'equip')),
+            bags: hasTableData(valueOf(data, 'bag')),
+            bank: hasTableData(valueOf(data, 'bank')) || hasTableData(valueOf(data, 'reagents')),
+            money: asNumber(valueOf(data, 'money')) !== undefined,
+            currency: hasTableData(valueOf(data, 'currency')),
+            professions: hasTableData(valueOf(data, 'professions')),
+            mail: hasTableData(valueOf(data, 'mailbox')),
+            auction: hasTableData(valueOf(valueOf(data, 'auction'), 'bag')),
+          }),
         })
       }
     }
     return characters
+  },
+
+  hasData(source) {
+    const { root } = readSave(source)
+    const warband = valueOf(root, 'warband§')
+    return (
+      hasTableData(valueOf(warband, 'tabs')) ||
+      (asNumber(valueOf(warband, 'money')) ?? 0) > 0 ||
+      [...tableEntries(root)].some(
+        ([realm, units]) =>
+          typeof realm === 'string' &&
+          !realm.includes('§') &&
+          [...tableEntries(units)].some(
+            ([unit, data]) => typeof unit === 'string' && !unit.includes('§') && hasTableData(data),
+          ),
+      )
+    )
   },
 
   prepare(source) {
@@ -70,4 +104,5 @@ export const bagsync: AddonProfile<string> = {
 
   render: output.render,
   syncedAccounts: output.syncedAccounts,
+  supportingAddon: output.supportingAddon,
 }

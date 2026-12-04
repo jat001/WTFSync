@@ -1,8 +1,0 @@
-## Interface: {{INTERFACE}}
-## Title: <BGNextAccounts> |cff00BFFF同步模块|r
-## Notes: 由 WTFSync 生成，在 BGNext 角色总览中显示其他本地账号的角色快照。
-## Author: WTFSync
-## RequiredDeps: BGNext
-## Version: 1.0.0
-
-BGNextAccounts.lua

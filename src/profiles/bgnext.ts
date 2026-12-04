@@ -1,5 +1,3 @@
-import loaderTemplate from '../../addons/BGNextAccounts/BGNextAccounts.lua?raw'
-import tocTemplate from '../../addons/BGNextAccounts/BGNextAccounts.toc?raw'
 import { asTable, sourceText, valueOf } from '../core/lua/ast'
 import { quoteLuaString } from '../core/lua/string'
 import { ProfileDataError, type AddonProfile } from '../core/profile'
@@ -7,7 +5,7 @@ import { toCrlf } from '../core/text'
 import { createAccountAddon } from './account-addon'
 import { BGNEXT_SAVE_FILE, bgNextSaveSource, readBiaoGeSave } from './biaoge'
 
-const output = createAccountAddon('BGNextAccounts', loaderTemplate, tocTemplate)
+const output = createAccountAddon('BGNextAccounts')
 
 export const bgnext: AddonProfile<string> = {
   ...bgNextSaveSource(''),
@@ -29,4 +27,5 @@ export const bgnext: AddonProfile<string> = {
 
   render: output.render,
   syncedAccounts: output.syncedAccounts,
+  supportingAddon: output.supportingAddon,
 }

@@ -140,6 +140,7 @@ export interface AccountInfo {
   /** Latest modification time of the source files. */
   modifiedAt: number | null
   characters: Character[]
+  hasData: boolean
   /** Why the account cannot be synced, or null when it can. */
   failure: AccountFailure | null
 }
@@ -148,7 +149,7 @@ export interface AccountInfo {
 export async function scanAccounts(
   fs: FileSystem,
   gameDir: string,
-  profile: Pick<AddonProfile, 'sourceFiles' | 'summarize'>,
+  profile: Pick<AddonProfile, 'sourceFiles' | 'summarize' | 'hasData'>,
 ): Promise<AccountInfo[]> {
   const ids = await listAccounts(fs, gameDir)
   return Promise.all(
@@ -162,6 +163,7 @@ export async function scanAccounts(
           id,
           modifiedAt: times.length > 0 ? Math.max(...times) : null,
           characters: profile.summarize(source),
+          hasData: profile.hasData?.(source, gameDir) ?? true,
           failure: null,
         }
       } catch (error) {
@@ -169,6 +171,7 @@ export async function scanAccounts(
           id,
           modifiedAt: null,
           characters: [],
+          hasData: false,
           failure: toAccountFailure(id, error),
         }
       }

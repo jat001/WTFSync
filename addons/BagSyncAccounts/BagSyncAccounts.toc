@@ -1,8 +1,0 @@
-## Interface: {{INTERFACE}}
-## Title: <BagSyncAccounts> |cff00BFFF同步模块|r
-## Notes: 由 WTFSync 生成，为 BagSync 的物品提示和搜索显示其他本地账号的库存。
-## Author: WTFSync
-## RequiredDeps: BagSync
-## Version: 1.0.0
-
-BagSyncAccounts.lua

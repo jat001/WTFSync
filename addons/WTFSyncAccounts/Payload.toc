@@ -1,0 +1,11 @@
+## Interface: {{INTERFACE}}
+## Title: WTFSync 数据（{{HOST}}）
+## Notes: 由 WTFSync 跨账号同步按需加载。
+## Author: WTFSync
+## Group: WTFSyncAccounts
+## RequiredDeps: WTFSyncAccounts
+## LoadOnDemand: 1
+## X-WTFSync-Payload: 2
+## Version: 2.0.0
+
+{{ADDON}}.lua

@@ -70,14 +70,18 @@ describe('BGNext SavedVariables', () => {
     const second = savedVariablesPath(game, secondAccount, BGNEXT_SAVE_FILE)
     fs.setFile(nativeAddon, '## SavedVariables: BiaoGe')
     fs.setFile(first, save)
-    fs.setFile(second, 'BiaoGe = { BGNext = { ownCharacters = {} } }')
+    fs.setFile(
+      second,
+      'BiaoGe = { BGNext = { ownCharacters = { forever = { [0] = { ["星雨 青鸟"] = { player = "星雨 青鸟", realmId = 0, level = 35 } } } } } }',
+    )
 
     const dir = outputDirOf(game, bgnext)
     const output = (name: string) => joinPath(dir, name)
     const task = { gameDir: game, profile: bgnext, accounts: [account, secondAccount] }
     const firstRun = await runSync(fs, task, 'manual')
     expect(firstRun.synced).toEqual([account, secondAccount])
-    expect(fs.getText(output('BGNextAccounts.toc'))).toContain('## RequiredDeps: BGNext')
+    expect(fs.getText(output('BGNextAccounts.toc'))).toContain('## RequiredDeps: WTFSyncAccounts')
+    expect(fs.getText(output('BGNextAccounts.toc'))).toContain('## LoadOnDemand: 1')
     expect(fs.getText(output('BGNextAccounts.toc'))).toContain('## Interface: 16001')
     expect(fs.getText(output('BGNextAccounts.toc'))).not.toContain('SavedVariables')
     expect(fs.getText(output(`${account}.lua`))).toContain('id = "123456#1", families = {')
