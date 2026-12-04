@@ -230,6 +230,7 @@ const hasRaidData = computed(() =>
 const lockCount = computed(() => rows.value.reduce((sum, { locks }) => sum + locks.length, 0))
 const columns: TableColumn<RoleRow>[] = [
   { id: 'character', header: '角色' },
+  { id: 'primaryProfessions', header: '主专业' },
   { id: 'itemLevel', header: '装等' },
   { id: 'gold', header: '金币' },
   { id: 'locks', header: '当前锁定' },
@@ -440,6 +441,23 @@ async function confirmDelete() {
                   </template>
                 </p>
               </div>
+            </template>
+            <template #primaryProfessions-cell="{ row }">
+              <ul v-if="row.original.character.primaryProfessions?.length" class="space-y-0.5">
+                <li
+                  v-for="skill in row.original.character.primaryProfessions"
+                  :key="skill.key"
+                  class="flex flex-wrap items-baseline gap-x-2 text-xs"
+                >
+                  <span class="whitespace-nowrap">{{ skill.name }}</span>
+                  <span v-if="skill.progress" class="whitespace-nowrap tabular-nums text-muted">
+                    {{ skill.progress }}
+                  </span>
+                </li>
+              </ul>
+              <span v-else class="whitespace-nowrap text-xs text-muted">
+                {{ row.original.character.primaryProfessions === undefined ? '未记录' : '未学' }}
+              </span>
             </template>
             <template #itemLevel-cell="{ row }">
               <span class="tabular-nums">{{

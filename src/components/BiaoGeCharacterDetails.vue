@@ -13,6 +13,12 @@ const { character, now, gameDir } = defineProps<{
   now: number
   gameDir: string
 }>()
+const skillSections = computed(() =>
+  [
+    { title: '主专业', skills: character.primaryProfessions ?? [] },
+    { title: '副专业', skills: character.secondarySkills ?? [] },
+  ].filter(({ skills }) => skills.length),
+)
 const tab = ref('raids')
 if (character.equipment.length) {
   tab.value = 'equipment'
@@ -22,7 +28,7 @@ if (character.equipment.length) {
   } else if (
     character.quests.length ||
     character.professions.length ||
-    character.skills?.length ||
+    skillSections.value.length ||
     character.restedXp !== undefined
   ) {
     tab.value = 'tasks'
@@ -270,16 +276,16 @@ function questStatus(quest: OverviewCharacter['quests'][number]): string {
           </div>
         </UCard>
       </section>
-      <section v-if="character.skills?.length">
-        <h2 class="mb-2 text-sm font-semibold text-highlighted">专业技能</h2>
+      <section v-for="{ title, skills } in skillSections" :key="title">
+        <h2 class="mb-2 text-sm font-semibold text-highlighted">{{ title }}</h2>
         <UCard :ui="{ body: 'divide-y divide-default p-0 sm:p-0' }">
           <div
-            v-for="skill in character.skills"
+            v-for="skill in skills"
             :key="skill.key"
             class="flex justify-between gap-2 px-3 py-2 text-sm"
           >
             <span>{{ skill.name }}</span>
-            <span class="tabular-nums text-muted">{{ skill.progress }}</span>
+            <span v-if="skill.progress" class="tabular-nums text-muted">{{ skill.progress }}</span>
           </div>
         </UCard>
       </section>
@@ -287,7 +293,7 @@ function questStatus(quest: OverviewCharacter['quests'][number]): string {
         v-if="
           !character.quests.length &&
           !character.professions.length &&
-          !character.skills?.length &&
+          !skillSections.length &&
           character.restedXp === undefined
         "
         icon="i-lucide-list-checks"

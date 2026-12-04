@@ -25,8 +25,13 @@ describe('BGLite character overview', () => {
         [123] = { ["星光"] = {
           money = 230407, xp = { perNow = "120" },
           [3403] = { count = 12, weekCount = 20, weekMax = 40 },
+          skill = {
+            [755] = { level = 450, isMain = true },
+            [356] = { level = 450 },
+            [202] = { level = 425, isMain = true },
+          },
         } },
-        [124] = { ["星光"] = { money = 0 } },
+        [124] = { ["星光"] = { money = 0, skill = { [185] = { level = 25 } } } },
       },
       RaidCD = { [123] = { ["星光"] = {
         { fbId = 603, diff = 15, num = 25, endtime = 1800007200, killNum = 1, bossSum = 2,
@@ -79,6 +84,10 @@ describe('BGLite character overview', () => {
         { name: '炼金研究', resetAt: 1_800_007_200_000, ready: false },
         { name: '炼金转化', ready: true },
       ],
+      primaryProfessions: [
+        { name: '工程学', progress: '425' },
+        { name: '珠宝加工', progress: '450' },
+      ],
     })
     expect(activeRaidLocks(main, now)).toMatchObject([
       {
@@ -94,7 +103,14 @@ describe('BGLite character overview', () => {
       },
       { name: '末日行者' },
     ])
-    expect(alt).toMatchObject({ realmId: 124, name: '星光', itemLevel: 147.5, gold: 0 })
+    expect(alt).toMatchObject({
+      realmId: 124,
+      name: '星光',
+      itemLevel: 147.5,
+      gold: 0,
+      primaryProfessions: [],
+    })
+    expect(alt.data).toContain('professions')
     expect(alt.raids).toBeUndefined()
   })
 
@@ -111,6 +127,7 @@ describe('BGLite character overview', () => {
 
     const { characters } = await loadBiaoGeOverview(fs, gameDir, account)
     expect(characters).toMatchObject([{ name: 'Star', gold: 340, raids: [] }])
+    expect(characters[0].primaryProfessions).toBeUndefined()
   })
 
   it('reports a missing source for an account without a BGLite save', async () => {

@@ -48,6 +48,10 @@ const save = `BiaoGe = {
           currencies = { undermineReal = 0, honorPoints = { quantity = 20 } },
           activityStates = { bootyBayWeekly = { status = "incomplete", resetsAt = 1900000000 } },
           professionCooldowns = { transmute = { endsAt = 1900000100 } },
+          professions = {
+            [2] = { name = "剥皮" },
+            [1] = { name = "采矿", skill = 33, maxSkill = 75 },
+          },
           secondarySkills = { cooking = { skill = 50, maxSkill = 100 } },
         } },
         [1] = { ["星光 微雨"] = { level = 12 } },
@@ -132,8 +136,13 @@ describe('BGNext SavedVariables', () => {
       currencies: [{ count: 0 }, { count: 20 }],
       quests: [{ name: '藏宝海湾周常', unfinished: true }],
       professions: [{ name: '炼金转化', resetAt: 1_900_000_100_000 }],
-      skills: [{ name: '烹饪', progress: '50 / 100' }],
+      primaryProfessions: [
+        { name: '采矿', progress: '33 / 75' },
+        { name: '剥皮', progress: undefined },
+      ],
+      secondarySkills: [{ name: '烹饪', progress: '50 / 100' }],
     })
+    expect(characters[1].primaryProfessions).toBeUndefined()
     expect(itemLinkFields(characters[0].equipment[0].link)).toMatchObject({
       id: 123,
       enchant: 17,

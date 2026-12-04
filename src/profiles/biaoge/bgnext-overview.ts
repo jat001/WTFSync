@@ -16,6 +16,7 @@ import {
   range,
   readEquipment,
   type OverviewCharacter,
+  type ProfessionSkill,
   type RaidLock,
 } from './overview'
 import type { RaidCatalog } from './raid-catalog'
@@ -141,16 +142,29 @@ function readCooldowns(data: LuaNode | undefined): OverviewCharacter['profession
   return cooldowns
 }
 
-function readSkills(entry: LuaTable): NonNullable<OverviewCharacter['skills']> {
-  const skills: NonNullable<OverviewCharacter['skills']> = []
-  for (const section of ['professions', 'secondarySkills']) {
-    for (const [key, data] of tableEntries(valueOf(entry, section))) {
-      const name = asString(valueOf(data, 'name')) ?? secondarySkillLabels.get(String(key))
-      const count = numberField(data, 'skill')
-      if (!name || count === undefined) continue
-      const progress = range(count, numberField(data, 'maxSkill')) ?? count.toLocaleString('zh-CN')
-      skills.push({ key: `${section}:${key}`, name, progress })
-    }
+function skillProgress(data: LuaNode | undefined): string | undefined {
+  const count = numberField(data, 'skill')
+  return range(count, numberField(data, 'maxSkill')) ?? count?.toLocaleString('zh-CN')
+}
+
+function readPrimaryProfessions(data: LuaNode | undefined): ProfessionSkill[] | undefined {
+  if (!asTable(data)) return undefined
+  const skills: ProfessionSkill[] = []
+  for (const slot of [1, 2]) {
+    const entry = valueOf(data, slot)
+    const name = asString(valueOf(entry, 'name'))?.trim()
+    if (name) skills.push({ key: slot, name, progress: skillProgress(entry) })
+  }
+  return skills
+}
+
+function readSecondarySkills(data: LuaNode | undefined): ProfessionSkill[] {
+  const skills: ProfessionSkill[] = []
+  for (const [key, entry] of tableEntries(data)) {
+    if (typeof key !== 'string') continue
+    const name = asString(valueOf(entry, 'name')) ?? secondarySkillLabels.get(key)
+    const progress = skillProgress(entry)
+    if (name && progress !== undefined) skills.push({ key, name, progress })
   }
   return skills
 }
@@ -203,7 +217,8 @@ export function readBGNextOverview(
           equipment: readEquipment(valueOf(entry, 'equipment')),
           quests: readActivities(valueOf(entry, 'activityStates')),
           professions: readCooldowns(valueOf(entry, 'professionCooldowns')),
-          skills: readSkills(entry),
+          primaryProfessions: readPrimaryProfessions(valueOf(entry, 'professions')),
+          secondarySkills: readSecondarySkills(valueOf(entry, 'secondarySkills')),
           reputation: [],
         })
       }

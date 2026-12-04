@@ -16,6 +16,7 @@ import { availableCharacterData, type Character } from '../../core/profile'
 import {
   currencyNames,
   difficultyNames,
+  primaryProfessionNames,
   professionNames,
   raidNames,
   standings,
@@ -77,6 +78,12 @@ interface ProfessionCooldown {
   ready: boolean
 }
 
+export interface ProfessionSkill {
+  key: number | string
+  name: string
+  progress?: string
+}
+
 interface Reputation {
   id: number
   name: string
@@ -98,7 +105,8 @@ export interface OverviewCharacter extends CharacterSummary {
   equipment: Equipment[]
   quests: Quest[]
   professions: ProfessionCooldown[]
-  skills?: { key: string; name: string; progress: string }[]
+  primaryProfessions?: ProfessionSkill[]
+  secondarySkills?: ProfessionSkill[]
   reputation: Reputation[]
 }
 
@@ -172,7 +180,8 @@ export function readCharacterSummaries(root: LuaTable): CharacterSummary[] {
           money: numberField(money, 'money') !== undefined,
           currency: [...tableEntries(money).keys()].some((id) => typeof id === 'number'),
           tasks: hasTableData(data('QuestCD')),
-          professions: hasTableData(data('tradeSkillCooldown')),
+          professions:
+            hasTableData(valueOf(money, 'skill')) || hasTableData(data('tradeSkillCooldown')),
         }),
       })
     }
@@ -317,6 +326,20 @@ function readProfessions(data: LuaNode | undefined): ProfessionCooldown[] {
   return professions
 }
 
+function readPrimaryProfessions(data: LuaNode | undefined): ProfessionSkill[] | undefined {
+  if (!asTable(data)) return undefined
+  const professions = [...tableEntries(data)]
+    .flatMap(([id, entry]) =>
+      typeof id === 'number' && flag(entry, 'isMain') ? [{ id, entry }] : [],
+    )
+    .sort((a, b) => a.id - b.id)
+  return professions.map(({ id, entry }) => ({
+    key: id,
+    name: primaryProfessionNames.get(id) ?? `专业（${id}）`,
+    progress: numberField(entry, 'level')?.toLocaleString('zh-CN'),
+  }))
+}
+
 export function readOverview(
   root: LuaTable,
   account: string,
@@ -342,6 +365,7 @@ export function readOverview(
       equipment: readEquipment(data('equip'), bag),
       quests: readQuests(data('QuestCD')),
       professions: readProfessions(data('tradeSkillCooldown')),
+      primaryProfessions: readPrimaryProfessions(valueOf(money, 'skill')),
       reputation: readReputation(bag),
     }
   })

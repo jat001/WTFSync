@@ -113,6 +113,20 @@ export const taskNames = new Map([
   ['heroe', '英雄日常'],
 ])
 
+export const primaryProfessionNames = new Map([
+  [164, '锻造'],
+  [165, '制皮'],
+  [171, '炼金术'],
+  [182, '草药学'],
+  [186, '采矿'],
+  [197, '裁缝'],
+  [202, '工程学'],
+  [333, '附魔'],
+  [393, '剥皮'],
+  [755, '珠宝加工'],
+  [773, '铭文'],
+])
+
 export const professionNames = new Map([
   ['alchemy', '炼金转化'],
   ['alchemy_yanjiu', '炼金研究'],
