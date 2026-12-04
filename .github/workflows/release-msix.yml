@@ -1,6 +1,8 @@
-name: Build Microsoft Store package
+name: Release WTFSync
 
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       package_version:
@@ -14,11 +16,44 @@ permissions:
 
 jobs:
   package:
+    if: github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && !github.event.deleted)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: true
+          persist-credentials: false
+      - name: Set build version
+        shell: pwsh
+        env:
+          MANUAL_PACKAGE_VERSION: ${{ inputs.package_version }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            if ($env:MANUAL_PACKAGE_VERSION -notmatch '\A[1-9][0-9]*\.[0-9]+\.[0-9]+\.0\z') {
+              throw 'The MSIX version must have four numeric components ending in .0.'
+            }
+            "MSIX_VERSION=$env:MANUAL_PACKAGE_VERSION" >> $env:GITHUB_ENV
+            return
+          }
+
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cnotmatch '\Av(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z') {
+            throw 'Release tags must use vMAJOR.MINOR.PATCH.'
+          }
+          $major = [int]$Matches[1] + 1
+          $minor = [int]$Matches[2]
+          $patch = [int]$Matches[3]
+          if ($major -gt 65535 -or $minor -gt 65535 -or $patch -gt 65535) {
+            throw 'The tag is outside the Microsoft Store package version range.'
+          }
+
+          $version = $tag.Substring(1)
+          foreach ($path in 'package.json', 'src-tauri/tauri.conf.json') {
+            $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+            $config.version = $version
+            $config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+          }
+          "MSIX_VERSION=$major.$minor.$patch.0" >> $env:GITHUB_ENV
       - uses: pnpm/setup@v3
         with:
           cache: true
@@ -35,13 +70,86 @@ jobs:
       - uses: microsoft/setup-WinAppCli@v0.3
       - name: Build unsigned Store package
         shell: pwsh
-        env:
-          STORE_PACKAGE_VERSION: ${{ inputs.package_version }}
-        run: ./scripts/package-msix.ps1 -PackageVersion $env:STORE_PACKAGE_VERSION
+        run: ./scripts/package-msix.ps1 -PackageVersion $env:MSIX_VERSION
       - uses: actions/upload-artifact@v7
         with:
           name: WTFSync-msix-x64
           path: |
-            artifacts/msix/**/*.msix
-            artifacts/msix/**/*.msix.json
+            artifacts/msix/${{ env.MSIX_VERSION }}/*.msix
+            artifacts/msix/${{ env.MSIX_VERSION }}/*.msix.json
           if-no-files-found: error
+      - name: Build portable Windows archive
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $layout = "artifacts/msix/$env:MSIX_VERSION/x64"
+          $output = 'artifacts/github-release'
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+          $files = @('wtfsync.exe', 'wtfsync-clientdata.exe', 'CascLib.dll', 'clientdata-licenses') |
+            ForEach-Object { Join-Path $layout $_ }
+          $zip = "WTFSync_$($env:GITHUB_REF_NAME)_windows_x64.zip"
+          $archive = Join-Path $output $zip
+          Compress-Archive -LiteralPath $files -DestinationPath $archive
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: WTFSync-portable-x64
+          path: artifacts/github-release/*
+          if-no-files-found: error
+
+  github-release:
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: WTFSync-portable-x64
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          archive="WTFSync_${GITHUB_REF_NAME}_windows_x64.zip"
+          sha256sum --check "$archive.sha256"
+          if release=$(gh release view "$GITHUB_REF_NAME" --json assets,isDraft,url 2>/dev/null); then
+            if jq --arg archive "$archive" -e '
+              .isDraft == false and
+              ([.assets[].name] | index($archive) != null and index($archive + ".sha256") != null)
+            ' <<< "$release" >/dev/null; then
+              jq -r '.url' <<< "$release"
+              exit 0
+            fi
+            echo 'A release already exists for this tag without the complete portable download.' >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" --verify-tag --generate-notes
+
+  microsoft-store:
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: windows-latest
+    concurrency:
+      group: microsoft-store-production
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: WTFSync-msix-x64
+          path: store-package
+      - uses: microsoft/microsoft-store-apppublisher@v1.4
+      - name: Submit MSIX to Microsoft Store
+        shell: pwsh
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+        run: ./scripts/publish-store.ps1 -PackageDirectory store-package -ProductId 9NTVMTNGV9SL

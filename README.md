@@ -54,12 +54,11 @@ pnpm exec tauri dev
 
 单独运行 `pnpm dev` 可以在浏览器中开发界面。选择本地目录、读取游戏存档和验证自动同步时，请使用桌面应用。
 
-| 命令                                 | 用途                                                                                     |
-| ------------------------------------ | ---------------------------------------------------------------------------------------- |
-| `pnpm build`                         | 构建前端并检查 Vue 和 TypeScript 类型。首次构建会生成类型检查所需的声明。                |
-| `pnpm exec vp check --deny-warnings` | 检查格式和代码质量。                                                                     |
-| `pnpm test`                          | 运行 Vitest 测试。                                                                       |
-| `pnpm store:sample`                  | 在 `artifacts/store-sample/WorldOfWarcraft` 生成虚构的游戏目录，可用它走完首次同步流程。 |
-| `pnpm pack:msix`                     | 使用 PowerShell 7 构建 Windows x64 MSIX，默认生成未签名包。                              |
+| 命令                                             | 用途                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------- |
+| `pnpm build`                                     | 构建前端并检查 Vue 和 TypeScript 类型。首次构建会生成类型检查所需的声明。 |
+| `pnpm exec vp check --deny-warnings`             | 检查格式和代码质量。                                                      |
+| `pnpm test`                                      | 运行 Vitest 测试。                                                        |
+| `pwsh -NoProfile -File scripts/package-msix.ps1` | 构建 Windows x64 MSIX，默认生成未签名包。                                 |
 
-包版本、签名、产物路径和手动构建工作流见 [Windows 打包说明](packaging/windows/README.md)。项目采用 [The Unlicense](LICENSE)。
+包版本、签名、产物路径和标签发布流程见 [Windows 打包说明](packaging/windows/README.md)。项目采用 [The Unlicense](LICENSE)。

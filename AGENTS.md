@@ -33,4 +33,4 @@
 - 同步和存档测试优先复用 `tests/helpers/` 中的内存文件系统和虚构游戏数据。相关测试分别位于 `tests/core/`、`tests/profiles/` 和 `tests/composables/`。
 - 在已获相应写入授权后，按 [.github/workflows/ci.yml](.github/workflows/ci.yml) 的顺序验证前端：先运行 `pnpm exec vp build` 生成自动导入声明，再运行 `pnpm exec vp check --deny-warnings`、`pnpm typecheck` 和 `pnpm test`。
 - 修改 Rust 代码后，在 `src-tauri/` 中运行 `cargo test --locked`。验证目录选择和文件监听等桌面行为时，使用 README 中的 Tauri 启动命令和虚构游戏目录。
-- 修改 MSIX 清单或打包脚本时，核对 `scripts/package-msix.ps1` 和 [.github/workflows/release-msix.yml](.github/workflows/release-msix.yml)。该工作流由手动触发，生成未签名的 x64 MSIX 并上传为工作流产物。
+- 修改 MSIX 清单或打包脚本时，核对 `scripts/package-msix.ps1` 和 [.github/workflows/release-msix.yml](.github/workflows/release-msix.yml)。手动运行会生成未签名的 x64 MSIX 产物。推送版本标签还会发布 GitHub Release，并通过 `scripts/publish-store.ps1` 将 MSIX 提交给 Microsoft Store 认证。

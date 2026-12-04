@@ -12,6 +12,7 @@ $outputRoot = Join-Path $projectRoot 'artifacts/msix'
 $outputDir = Join-Path $outputRoot $PackageVersion
 $layoutDir = [IO.Path]::GetFullPath((Join-Path $outputDir 'x64'))
 $manifestPath = Join-Path $projectRoot 'packaging/windows/Package.appxmanifest'
+$iconPath = Join-Path $projectRoot 'public/icon.png'
 
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
     throw 'This packaging script requires PowerShell 7 on Windows x64.'
@@ -38,7 +39,7 @@ function Invoke-Checked([string]$Command, [string[]]$CommandArguments) {
 Push-Location -LiteralPath $projectRoot
 try {
     if (-not $SkipBuild) {
-        Invoke-Checked 'pnpm' @('exec', 'tauri', 'icon', 'public/icon.png')
+        Invoke-Checked 'pnpm' @('exec', 'tauri', 'icon', $iconPath)
         Invoke-Checked 'pnpm' @('exec', 'tauri', 'build', '--no-bundle', '--ci')
     }
     $executable = Join-Path $projectRoot 'src-tauri/target/release/wtfsync.exe'
@@ -54,20 +55,20 @@ try {
         if (-not (Test-Path -LiteralPath $source)) { throw "Missing release component: $entry" }
         Copy-Item -LiteralPath $source -Destination $layoutDir -Recurse
     }
-    Copy-Item -LiteralPath (Join-Path $projectRoot 'packaging/windows/Assets') -Destination $layoutDir -Recurse
-
+    $packageManifestPath = Join-Path $layoutDir 'Package.appxmanifest'
     [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
     $manifest.Package.Identity.Version = $PackageVersion
     $writerSettings = [Xml.XmlWriterSettings]::new()
     $writerSettings.Encoding = [Text.UTF8Encoding]::new($false)
     $writerSettings.Indent = $true
     $writerSettings.NewLineChars = "`n"
-    $writer = [Xml.XmlWriter]::Create((Join-Path $layoutDir 'Package.appxmanifest'), $writerSettings)
+    $writer = [Xml.XmlWriter]::Create($packageManifestPath, $writerSettings)
     try { $manifest.Save($writer) } finally { $writer.Dispose() }
+    Invoke-Checked $winapp.Source @('manifest', 'update-assets', $iconPath, '--manifest', $packageManifestPath)
 
     $suffix = if ($Certificate) { '_dev' } else { '' }
     $packagePath = Join-Path $outputDir "WTFSync_${PackageVersion}_x64${suffix}.msix"
-    $packArguments = @('pack', $layoutDir, '--manifest', (Join-Path $layoutDir 'Package.appxmanifest'), '--executable', 'wtfsync.exe', '--output', $packagePath)
+    $packArguments = @('pack', $layoutDir, '--manifest', $packageManifestPath, '--executable', 'wtfsync.exe', '--output', $packagePath)
     if ($Certificate) {
         $packArguments += @('--cert', $Certificate)
         if ($env:WINAPP_CERT_PASSWORD) { $packArguments += @('--cert-password', $env:WINAPP_CERT_PASSWORD) }

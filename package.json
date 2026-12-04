@@ -9,9 +9,7 @@
     "build": "vp build && vue-tsc --noEmit",
     "preview": "vp preview",
     "typecheck": "vue-tsc --noEmit",
-    "test": "vp test run",
-    "pack:msix": "pwsh -NoProfile -File scripts/package-msix.ps1",
-    "store:sample": "node scripts/create-store-sample.mjs"
+    "test": "vp test run"
   },
   "dependencies": {
     "@nuxt/ui": "^4.13.1",

@@ -1,4 +1,3 @@
-# Logs
 logs
 *.log
 npm-debug.log*
@@ -8,6 +7,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules/
+artifacts/
 build/
 dist/
 dist-ssr/
@@ -16,7 +16,6 @@ dist-ssr/
 .env*
 *.local
 
-# Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
@@ -28,11 +27,8 @@ dist-ssr/
 *.sln
 *.sw?
 
-# Auto-generated type declarations
 auto-imports.d.ts
 components.d.ts
 
-# Store packaging outputs and local signing material
-artifacts/
 *.pfx
 *.cer
