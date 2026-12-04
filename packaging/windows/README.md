@@ -37,7 +37,11 @@ git push origin v0.2.0
 
 标签触发的 [发布工作流](../../.github/workflows/release-msix.yml) 会创建 GitHub Release，附上 Windows x64 ZIP 和 SHA-256 校验文件。解压 ZIP 后运行 `wtfsync.exe`。同一次构建生成的未签名 MSIX 会提交到 Microsoft Store 的 `9NTVMTNGV9SL`，通过微软认证后自动上架。
 
-首次商店发布在 Partner Center 完成。自动更新需要关联有该产品发布权限的 Microsoft Entra 应用，并在 GitHub 仓库的 Actions secrets 中配置 `AZURE_AD_TENANT_ID`、`AZURE_AD_APPLICATION_CLIENT_ID`、`AZURE_AD_APPLICATION_SECRET` 和 `SELLER_ID`。已有商店草稿或上一版仍在审核时，先在 Partner Center 处理该提交，再重跑失败的商店任务。GitHub Release 的发布独立进行。[微软配置说明](https://learn.microsoft.com/windows/apps/publish/msstore-dev-cli/github-actions)
+首次商店发布在 Partner Center 完成。自动更新使用与商店账户关联的 Microsoft Entra 应用。在 Partner Center「用户管理 → Microsoft Entra 应用程序」中为它分配标准 Developer（开发人员）角色。发布 WTFSync v0.2.0 时，该角色已成功上传并提交 MSIX。仅在 WTFSync 产品上授予全部自定义权限时，提交 API 仍返回 `403`。标准 Developer 角色的权限覆盖账户中的所有产品。[微软配置说明](https://learn.microsoft.com/windows/apps/publish/msstore-dev-cli/github-actions) · [角色和产品范围](https://learn.microsoft.com/windows/apps/publish/partner-center/overview-of-roles-and-permissions-for-account-users)
+
+在 GitHub 仓库的 Actions secrets 中配置 `AZURE_AD_TENANT_ID`、`AZURE_AD_APPLICATION_CLIENT_ID`、`AZURE_AD_APPLICATION_SECRET` 和 `SELLER_ID`。已有商店草稿或上一版仍在审核时，先在 Partner Center 处理该提交，再重跑失败的商店任务。GitHub Release 的发布独立进行。
+
+`SELLER_ID` 填 Partner Center「账户设置 → 法律信息 → 开发人员」中的数字 Seller ID。[账户设置说明](https://learn.microsoft.com/partner-center/account-settings/manage-account#account-settings---developer-tab)
 
 在 Actions 中手动运行发布工作流时，可指定 MSIX 包版本并下载 x64 产物。两个发布任务仅在推送标签时运行。
 

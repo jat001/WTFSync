@@ -29,13 +29,17 @@ foreach ($secret in 'AZURE_AD_TENANT_ID', 'AZURE_AD_APPLICATION_CLIENT_ID', 'AZU
         throw "Missing GitHub Actions secret: $secret."
     }
 }
+$sellerId = 0
+if (-not [int]::TryParse($env:SELLER_ID, [ref]$sellerId) -or $sellerId -le 0) {
+    throw 'SELLER_ID must be the numeric Seller ID from the Developer tab of Legal info in Partner Center account settings.'
+}
 
 function Invoke-StoreCli {
     & msstore @args
     if ($LASTEXITCODE -ne 0) { throw "Microsoft Store CLI command '$($args[0])' failed with exit code $LASTEXITCODE." }
 }
 
-Invoke-StoreCli reconfigure "--tenantId=$env:AZURE_AD_TENANT_ID" "--sellerId=$env:SELLER_ID" `
+Invoke-StoreCli reconfigure "--tenantId=$env:AZURE_AD_TENANT_ID" "--sellerId=$sellerId" `
     "--clientId=$env:AZURE_AD_APPLICATION_CLIENT_ID" "--clientSecret=$env:AZURE_AD_APPLICATION_SECRET" | Out-Null
 
 $app = Invoke-StoreCli apps get $ProductId | ConvertFrom-Json
