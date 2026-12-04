@@ -1,13 +1,31 @@
 {
-  "files.associations": {
-    "*.css": "tailwindcss"
-  },
   "editor.quickSuggestions": {
     "strings": "on"
+  },
+  "files.associations": {
+    "*.css": "tailwindcss"
   },
   "tailwindCSS.classAttributes": ["class", "ui"],
   "tailwindCSS.classFunctions": ["defineAppConfig"],
   "json.schemaDownload.trustedDomains": {
     "https://schema.tauri.app/": true
-  }
+  },
+  "Lua.diagnostics.globals": ["SlashCmdList", "RAID_CLASS_COLORS"],
+  "Lua.runtime.builtin": {
+    "basic": "disable",
+    "debug": "disable",
+    "io": "disable",
+    "math": "disable",
+    "os": "disable",
+    "package": "disable",
+    "string": "disable",
+    "table": "disable",
+    "utf8": "disable"
+  },
+  "Lua.runtime.version": "Lua 5.1",
+  "Lua.workspace.library": [
+    "C:\\users\\jat\\scoop\\apps\\vscode\\1.149.0\\data\\extensions\\ketho.wow-api-0.22.3\\Annotations\\Core",
+    "C:\\users\\jat\\scoop\\apps\\vscode\\1.149.0\\data\\extensions\\ketho.wow-api-0.22.3\\Annotations\\FrameXML"
+  ],
+  "cmake.sourceDirectory": "J:/Code/WTFSync/tools/clientdata/casclib"
 }
