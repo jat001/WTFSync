@@ -10,7 +10,7 @@
 pwsh -NoProfile -File scripts/package-msix.ps1
 ```
 
-脚本会生成 Tauri 图标，构建应用和本地物品读取程序，再使用 winapp 从 `public/icon.png` 生成 MSIX 图标并打包。图标生成在 `artifacts/msix/<版本>/x64/Assets/`，本地打包和标签发布共用此流程。未签名 MSIX 位于 `artifacts/msix/1.0.0.0/`，可上传到 Partner Center，由 Microsoft Store 为发布包签名。
+脚本会生成 Tauri 图标，构建应用和本地物品读取程序，再使用 winapp 从 `public/icon.png` 生成 MSIX 图标并打包。图标生成在 `artifacts/msix/<版本>/x64/Assets/`，本地打包和标签发布共用此流程。未签名 MSIX 默认位于 `artifacts/msix/1.2.0.0/`，可上传到 Partner Center，由 Microsoft Store 为发布包签名。
 
 重新使用同一次 Release 构建产生的应用和辅助程序时，可跳过编译。MSIX 图标仍会重新生成。
 
@@ -21,16 +21,18 @@ pwsh -NoProfile -File scripts/package-msix.ps1 -SkipBuild
 应用版本来自 `package.json`；MSIX 包版本独立使用四段版本，最后一段为 0。发布更新时显式提高包版本，例如：
 
 ```powershell
-pwsh -NoProfile -File scripts/package-msix.ps1 -PackageVersion 1.0.1.0
+pwsh -NoProfile -File scripts/package-msix.ps1 -PackageVersion 1.2.1.0
 ```
 
 ## 标签发布
 
-将发布提交推到 GitHub 后，创建并推送 `vMAJOR.MINOR.PATCH` 格式的标签。例如，`v0.1.0` 会构建应用版本 `0.1.0` 和 MSIX 包版本 `1.1.0.0`。MSIX 的第一段为标签主版本加一，最后一段为 0，因此 `v1.0.0` 对应 `2.0.0.0`。发布时应按版本顺序推送标签，并确保生成的包版本高于商店现有版本。
+发布前在 [CHANGELOG.md](../../CHANGELOG.md) 新增 `## vMAJOR.MINOR.PATCH` 小节，正文最多 1500 字符。应用启动时会展示上次查看后至当前版本的更新，「关于」中可查看全部版本。发布工作流按标签取出对应版本的正文，用于 GitHub Release 和 Microsoft Store 各已有语言条目的「此版本中的新增功能」。
+
+将发布提交推到 GitHub 后，创建并推送 `vMAJOR.MINOR.PATCH` 格式的标签。例如，`v0.2.0` 会构建应用版本 `0.2.0` 和 MSIX 包版本 `1.2.0.0`。MSIX 的第一段为标签主版本加一，最后一段为 0，因此 `v1.0.0` 对应 `2.0.0.0`。发布时应按版本顺序推送标签，并确保生成的包版本高于商店现有版本。
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 标签触发的 [发布工作流](../../.github/workflows/release-msix.yml) 会创建 GitHub Release，附上 Windows x64 ZIP 和 SHA-256 校验文件。解压 ZIP 后运行 `wtfsync.exe`。同一次构建生成的未签名 MSIX 会提交到 Microsoft Store 的 `9NTVMTNGV9SL`，通过微软认证后自动上架。

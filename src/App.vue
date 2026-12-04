@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, onMounted, ref, watch, type Component } from 'vue'
 
 import pkg from '../package.json'
 import AppLogo from './components/AppLogo.vue'
@@ -9,6 +9,8 @@ import { useModal, type ModalKind } from './composables/useModal'
 import { useSettings, type ThemeMode } from './composables/useSettings'
 import { useSync } from './composables/useSync'
 import { useTheme } from './composables/useTheme'
+import { compareReleaseVersions } from './lib/changelog'
+import { releaseHistory } from './lib/release-notes'
 import { activityState, summarizeActivity, triggerLabels } from './lib/sync-text'
 import { formatTime } from './lib/time'
 import { gameVersionName } from './lib/wow-flavors'
@@ -119,12 +121,47 @@ const themeLabel = computed(() => themeMeta[theme.value].label)
 
 const modalTitles: Record<ModalKind, string> = {
   'sync-report': '同步详情',
+  'release-notes': '更新日志',
+  'release-history': '更新日志',
 }
+
+const viewedThroughVersion = computed(() =>
+  settings.dismissedReleaseNotes.reduce<string | undefined>((latest, version) => {
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return latest
+    return !latest || compareReleaseVersions(version, latest) > 0 ? version : latest
+  }, undefined),
+)
+const unreadReleaseNotes = computed(() =>
+  releaseHistory.filter(
+    ({ version }) =>
+      compareReleaseVersions(version, pkg.version) <= 0 &&
+      (!viewedThroughVersion.value ||
+        compareReleaseVersions(version, viewedThroughVersion.value) > 0),
+  ),
+)
+const isReleaseNotesModal = computed(
+  () => currentModal.value === 'release-notes' || currentModal.value === 'release-history',
+)
+const displayedReleaseNotes = computed(() =>
+  currentModal.value === 'release-history' ? releaseHistory : unreadReleaseNotes.value,
+)
+
+onMounted(() => {
+  if (unreadReleaseNotes.value.length) openModal('release-notes')
+})
 
 const modalOpen = computed({
   get: () => currentModal.value !== null,
   set: (v: boolean) => {
-    if (!v) closeModal()
+    if (v) return
+    if (
+      isReleaseNotesModal.value &&
+      (!viewedThroughVersion.value ||
+        compareReleaseVersions(pkg.version, viewedThroughVersion.value) > 0)
+    ) {
+      settings.dismissedReleaseNotes = [pkg.version]
+    }
+    closeModal()
   },
 })
 
@@ -238,9 +275,33 @@ function isActive(key: PageKey) {
     </div>
 
     <!-- Global modal -->
-    <UModal v-model:open="modalOpen" :title="currentModal ? modalTitles[currentModal] : ''">
+    <UModal
+      v-model:open="modalOpen"
+      :title="currentModal ? modalTitles[currentModal] : ''"
+      :ui="isReleaseNotesModal ? { content: 'max-w-2xl' } : undefined"
+    >
       <template #body>
         <SyncReportModal v-if="currentModal === 'sync-report'" />
+        <div
+          v-else-if="isReleaseNotesModal"
+          class="max-h-[60vh] select-text space-y-5 overflow-y-auto"
+        >
+          <section v-for="entry in displayedReleaseNotes" :key="entry.version">
+            <h2 class="mb-2 text-sm font-semibold text-highlighted">v{{ entry.version }}</h2>
+            <p class="whitespace-pre-wrap text-sm leading-relaxed text-default">
+              {{ entry.notes }}
+            </p>
+          </section>
+        </div>
+      </template>
+      <template v-if="isReleaseNotesModal" #footer>
+        <UButton
+          class="ml-auto"
+          label="关闭"
+          color="neutral"
+          variant="outline"
+          @click="modalOpen = false"
+        />
       </template>
     </UModal>
   </UApp>

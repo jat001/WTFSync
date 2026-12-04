@@ -29,6 +29,7 @@
 ## 编码与验证
 
 - 仓库文本使用 LF。生成给游戏的 Lua 和 TOC 遵循插件已有的输出格式。代码、注释和 Git 提交信息使用英文，文档和用户界面文案使用中文，本地化文件使用目标语言。聊天使用用户所用语言，按对应语言的习惯使用标点。
+- 每次 Git 提交都使用 `git commit --signoff`（`-s`），在提交信息中添加 `Signed-off-by`。
 - Vue 组件优先使用 Nuxt UI，布局可直接用原生元素。样式优先使用 Tailwind CSS 工具类，确有需要时再使用自定义 CSS。
 - 同步和存档测试优先复用 `tests/helpers/` 中的内存文件系统和虚构游戏数据。相关测试分别位于 `tests/core/`、`tests/profiles/` 和 `tests/composables/`。
 - 在已获相应写入授权后，按 [.github/workflows/ci.yml](.github/workflows/ci.yml) 的顺序验证前端：先运行 `pnpm exec vp build` 生成自动导入声明，再运行 `pnpm exec vp check --deny-warnings`、`pnpm typecheck` 和 `pnpm test`。

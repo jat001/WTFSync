@@ -3,10 +3,16 @@ param(
     [Parameter(Mandatory)]
     [string]$PackageDirectory,
     [Parameter(Mandatory)]
-    [string]$ProductId
+    [string]$ProductId,
+    [Parameter(Mandatory)]
+    [string]$ReleaseNotesPath
 )
 
 $ErrorActionPreference = 'Stop'
+$releaseNotes = ([string](Get-Content -LiteralPath $ReleaseNotesPath -Raw -Encoding utf8)).Trim()
+if ($releaseNotes.Length -eq 0 -or $releaseNotes.Length -gt 1500) {
+    throw 'Microsoft Store release notes must contain between 1 and 1500 characters.'
+}
 $packages = @(Get-ChildItem -LiteralPath $PackageDirectory -File -Filter '*.msix')
 if ($packages.Count -ne 1) { throw 'Expected exactly one Store MSIX.' }
 $package = $packages[0]
@@ -72,15 +78,20 @@ $draft = Invoke-StoreCli submission get $ProductId | ConvertFrom-Json
 if ($draft.status -ne 'PendingCommit' -or $package.Name -notin $draft.applicationPackages.fileName) {
     throw 'The Microsoft Store draft does not contain the uploaded MSIX.'
 }
+$listings = @($draft.listings.PSObject.Properties.Value | ForEach-Object { $_.baseListing } | Where-Object { $_ })
+if ($listings.Count -eq 0) { throw 'The Microsoft Store draft has no listings for the release notes.' }
+foreach ($listing in $listings) {
+    $listing | Add-Member -NotePropertyName releaseNotes -NotePropertyValue $releaseNotes -Force
+}
 if ($draft.targetPublishMode -ne 'Immediate') {
     $draft | Add-Member -NotePropertyName targetPublishMode -NotePropertyValue Immediate -Force
     if ($draft.PSObject.Properties['targetPublishDate']) { $draft.targetPublishDate = $null }
-    $submissionPath = Join-Path $env:RUNNER_TEMP 'store-submission.json'
-    $draft | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $submissionPath -Encoding utf8NoBOM
-    try {
-        Invoke-StoreCli submission update $ProductId $submissionPath | Out-Null
-    } finally {
-        Remove-Item -LiteralPath $submissionPath
-    }
+}
+$submissionPath = Join-Path $env:RUNNER_TEMP 'store-submission.json'
+$draft | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $submissionPath -Encoding utf8NoBOM
+try {
+    Invoke-StoreCli submission update $ProductId $submissionPath | Out-Null
+} finally {
+    Remove-Item -LiteralPath $submissionPath
 }
 Invoke-StoreCli submission publish $ProductId

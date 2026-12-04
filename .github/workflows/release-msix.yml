@@ -8,7 +8,7 @@ on:
       package_version:
         description: 'MSIX version (four components, last component 0)'
         required: true
-        default: '1.0.0.0'
+        default: '1.2.0.0'
         type: string
 
 permissions:
@@ -46,7 +46,6 @@ jobs:
           if ($major -gt 65535 -or $minor -gt 65535 -or $patch -gt 65535) {
             throw 'The tag is outside the Microsoft Store package version range.'
           }
-
           $version = $tag.Substring(1)
           foreach ($path in 'package.json', 'src-tauri/tauri.conf.json') {
             $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
@@ -60,6 +59,10 @@ jobs:
           require-lockfile: true
         env:
           VP_GIT_HOOKS: '0'
+      - name: Extract release notes
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: node scripts/extract-release-notes.mjs $env:GITHUB_REF_NAME "artifacts/msix/$env:MSIX_VERSION/release-notes.md"
       - uses: actions/setup-go@v7
         with:
           go-version-file: tools/clientdata/go.mod
@@ -77,6 +80,7 @@ jobs:
           path: |
             artifacts/msix/${{ env.MSIX_VERSION }}/*.msix
             artifacts/msix/${{ env.MSIX_VERSION }}/*.msix.json
+            artifacts/msix/${{ env.MSIX_VERSION }}/release-notes.md
           if-no-files-found: error
       - name: Build portable Windows archive
         if: github.event_name == 'push'
@@ -92,6 +96,7 @@ jobs:
           Compress-Archive -LiteralPath $files -DestinationPath $archive
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
+          Copy-Item -LiteralPath "artifacts/msix/$env:MSIX_VERSION/release-notes.md" -Destination $output
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'
         with:
@@ -116,18 +121,21 @@ jobs:
         run: |
           archive="WTFSync_${GITHUB_REF_NAME}_windows_x64.zip"
           sha256sum --check "$archive.sha256"
-          if release=$(gh release view "$GITHUB_REF_NAME" --json assets,isDraft,url 2>/dev/null); then
+          if release=$(gh release view "$GITHUB_REF_NAME" --json assets,body,isDraft,url 2>/dev/null); then
             if jq --arg archive "$archive" -e '
               .isDraft == false and
               ([.assets[].name] | index($archive) != null and index($archive + ".sha256") != null)
             ' <<< "$release" >/dev/null; then
+              if [[ $(jq -r '.body' <<< "$release") != "$(cat release-notes.md)" ]]; then
+                gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
+              fi
               jq -r '.url' <<< "$release"
               exit 0
             fi
             echo 'A release already exists for this tag without the complete portable download.' >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" --verify-tag --generate-notes
+          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" --verify-tag --notes-file release-notes.md
 
   microsoft-store:
     if: github.event_name == 'push'
@@ -152,4 +160,4 @@ jobs:
           AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
           AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
           SELLER_ID: ${{ secrets.SELLER_ID }}
-        run: ./scripts/publish-store.ps1 -PackageDirectory store-package -ProductId 9NTVMTNGV9SL
+        run: ./scripts/publish-store.ps1 -PackageDirectory store-package -ProductId 9NTVMTNGV9SL -ReleaseNotesPath store-package/release-notes.md

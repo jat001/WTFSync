@@ -5,11 +5,14 @@ import { ref } from 'vue'
 import pkg from '../../package.json'
 import privacyPolicy from '../assets/privacy-policy.txt?raw'
 import AppLogo from '../components/AppLogo.vue'
+import { useModal } from '../composables/useModal'
 import { openLogDir } from '../lib/logs'
+import { releaseHistory } from '../lib/release-notes'
 import { isTauri } from '../lib/tauri'
 import { profiles } from '../profiles'
 
 const toast = useToast()
+const { openModal } = useModal()
 const version = pkg.version
 const privacyOpen = ref(false)
 const supportedAddons = profiles.map((profile) => profile.name).join('、')
@@ -88,6 +91,15 @@ async function openLogs() {
 
       <!-- Actions -->
       <div class="flex flex-wrap justify-center gap-2 border-t border-default px-6 py-5">
+        <UButton
+          v-if="releaseHistory.length"
+          label="更新日志"
+          icon="i-lucide-list"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          @click="openModal('release-history')"
+        />
         <UButton
           label="Microsoft Store"
           icon="i-lucide-external-link"

@@ -27,6 +27,7 @@ export const settingsSchema = z.object({
   autoSync: z.boolean().catch(true),
   // Last inventory account per game directory and last character per account.
   inventorySelections: z.record(z.string(), inventorySelectionSchema).catch({}),
+  dismissedReleaseNotes: z.array(z.string()).catch([]),
 })
 
 export type Settings = z.infer<typeof settingsSchema>

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^[1-9][0-9]*\.[0-9]+\.[0-9]+\.0$')]
-    [string]$PackageVersion = '1.0.0.0',
+    [string]$PackageVersion = '1.2.0.0',
     [switch]$SkipBuild,
     [string]$Certificate
 )

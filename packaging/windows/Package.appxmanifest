@@ -8,7 +8,7 @@
   <Identity
     Name="Jat.WTFSync"
     Publisher="CN=3EF49F4B-CA66-49EE-B2B7-F728C74FF353"
-    Version="1.0.0.0"
+    Version="1.2.0.0"
     ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>WTFSync</DisplayName>

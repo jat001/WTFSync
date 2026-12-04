@@ -4,7 +4,7 @@ import { ref } from 'vue'
  * Global modal types. Register a new key here when adding a modal.
  * Example: export type ModalKind = 'sync-report' | 'some-other'
  */
-export type ModalKind = 'sync-report'
+export type ModalKind = 'sync-report' | 'release-notes' | 'release-history'
 
 // Module-level singleton: every useModal() call shares the same state.
 const currentModal = ref<ModalKind | null>(null)
